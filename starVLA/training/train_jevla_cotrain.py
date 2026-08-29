@@ -10,11 +10,15 @@ Conventions:
 2. Use multiple dataloaders to adapt heterogeneous data types / task mixtures.  
 3. Put each training strategy in its own `trainer_*.py` file (avoid large if‑else chains).  
 """
+import warnings
+warnings.filterwarnings("ignore")
+from torch.utils.tensorboard import SummaryWriter
 
 # Standard Library
 import argparse
 import json
 import os
+import time
 from pathlib import Path
 from typing import Tuple
 from torch.utils.data import DataLoader
@@ -23,7 +27,7 @@ import numpy as np
 # Third-Party Libraries
 import torch
 import torch.distributed as dist
-import wandb
+#import wandb
 import yaml
 from accelerate import Accelerator, DeepSpeedPlugin
 from accelerate.logging import get_logger
@@ -79,12 +83,12 @@ def prepare_data(cfg, accelerator, output_dir) -> Tuple[DataLoader, DataLoader]:
     logger.info(f"Creating VLA Dataset with Mixture `{cfg.datasets.vla_data.data_mix}`")
     vla_train_dataloader = build_dataloader(cfg=cfg, dataset_py=cfg.datasets.vla_data.dataset_py)
 
-    vlm_train_dataloader = build_dataloader(cfg=cfg, dataset_py=cfg.datasets.vlm_data.dataset_py)
+    video_train_dataloader = build_dataloader(cfg=cfg, dataset_py=cfg.datasets.video_data.dataset_py)
 
     accelerator.dataloader_config.dispatch_batches = False
     dist.barrier()
 
-    return vla_train_dataloader, vlm_train_dataloader
+    return vla_train_dataloader, video_train_dataloader
 
 
 def setup_optimizer_and_scheduler(model, cfg) -> Tuple[torch.optim.Optimizer, torch.optim.lr_scheduler._LRScheduler]:
@@ -117,14 +121,16 @@ def setup_optimizer_and_scheduler(model, cfg) -> Tuple[torch.optim.Optimizer, to
 
 
 class VLAMTrainer(TrainerUtils):
-    def __init__(self, cfg, model, vla_train_dataloader, vlm_train_dataloader, optimizer, lr_scheduler, accelerator):
+    def __init__(self, cfg, model, vla_train_dataloader, video_train_dataloader, optimizer, lr_scheduler, accelerator):
         self.config = cfg
         self.model = model
         self.vla_train_dataloader = vla_train_dataloader
-        self.vlm_train_dataloader = vlm_train_dataloader
+        self.video_train_dataloader = video_train_dataloader
         self.optimizer = optimizer
         self.lr_scheduler = lr_scheduler
         self.accelerator = accelerator
+        self.writer = SummaryWriter(log_dir=os.path.join(cfg.run_root_dir, cfg.run_id, "tensorboard"))  # 保存目录
+
 
         # training status tracking
         self.completed_steps = 0
@@ -155,13 +161,13 @@ class VLAMTrainer(TrainerUtils):
         self.print_trainable_parameters(self.model)
 
         # initialize distributed training components
-        self.model, self.optimizer, self.vla_train_dataloader, self.vlm_train_dataloader = (
+        self.model, self.optimizer, self.vla_train_dataloader, self.video_train_dataloader = (
             self.setup_distributed_training(
-                self.accelerator, self.model, self.optimizer, self.vla_train_dataloader, self.vlm_train_dataloader
+                self.accelerator, self.model, self.optimizer, self.vla_train_dataloader, self.video_train_dataloader
             )
         )
 
-        self._init_wandb()
+        #self._init_wandb()
         self._init_checkpointing()
 
     def _calculate_total_batch_size(self):
@@ -225,28 +231,35 @@ class VLAMTrainer(TrainerUtils):
             self.completed_steps % self.config.trainer.logging_frequency == 0
         ):  # some parameters should be initialized for the class
             if dist.get_rank() == 0:
-                # calculate gradient norm
-                # total_norm = 0.0
-                # for p in self.model.parameters():
-                #     if p.grad is not None:
-                #         total_norm += p.grad.data.norm(2).item() ** 2
-                # metrics["grad_norm"] = total_norm ** 0.5
-
                 # add learning rate
                 metrics["learning_rate"] = self.lr_scheduler.get_last_lr()[0]
 
                 # add epoch information
                 metrics["epoch"] = round(self.completed_steps / len(self.vla_train_dataloader), 2)
 
+                # align with LIBERO-style scalar names
+                if "vla_action_loss" in metrics and "action_loss" not in metrics:
+                    metrics["action_loss"] = metrics["vla_action_loss"]
+                if "vla_wm_loss" in metrics and "wm_loss" not in metrics:
+                    metrics["wm_loss"] = metrics["vla_wm_loss"]
+                if "action_loss" in metrics and "wm_loss" in metrics and "loss" not in metrics:
+                    metrics["loss"] = metrics["action_loss"] + metrics["wm_loss"]
+                if "vlm_action_loss" in metrics and "vlm_loss" not in metrics:
+                    metrics["vlm_loss"] = metrics["vlm_action_loss"]
+
                 # record to W&B
-                wandb.log(metrics, step=self.completed_steps)
-                # debug output
-                logger.info(f"Step {self.completed_steps}, Loss: {metrics})")
+                #wandb.log(metrics, step=self.completed_steps)
+                for key, value in metrics.items():
+                    if isinstance(value, (int, float, np.integer, np.floating)):
+                        if key not in {"mae_score", "mse_score"}:
+                            self.writer.add_scalar(key, float(value), self.completed_steps)
+
+                logger.info(f"Step {self.completed_steps}, Metrics: {metrics}")
 
     def _create_data_iterators(self):
         """create data iterators"""
         self.vla_iter = iter(self.vla_train_dataloader)
-        self.vlm_iter = iter(self.vlm_train_dataloader)
+        self.vlm_iter = iter(self.video_train_dataloader)
 
     def _get_next_batch(self):
         """get next batch (automatically handle data loop)"""
@@ -266,7 +279,7 @@ class VLAMTrainer(TrainerUtils):
         except StopIteration:
             if not hasattr(self, "vlm_epoch_count"):
                 self.vlm_epoch_count = 0
-            self.vlm_iter, self.vlm_epoch_count = self._reset_dataloader(self.vlm_train_dataloader, self.vlm_epoch_count)
+            self.vlm_iter, self.vlm_epoch_count = self._reset_dataloader(self.video_train_dataloader, self.vlm_epoch_count)
             batch_vlm = next(self.vlm_iter)
 
         return batch_vla, batch_vlm
@@ -287,21 +300,35 @@ class VLAMTrainer(TrainerUtils):
         # main training loop
         while self.completed_steps < self.config.trainer.max_train_steps:
             # get data batch
+            t_start_data = time.perf_counter()
             batch_vla, batch_vlm = self._get_next_batch()
+            t_end_data = time.perf_counter()
 
             # execute training step
+            t_start_model = time.perf_counter()
             step_metrics = self._train_step(batch_vla, batch_vlm)
+            t_end_model = time.perf_counter()
 
             # update progress
             if self.accelerator.sync_gradients:
                 progress_bar.update(1)
                 self.completed_steps += 1
 
+            if self.accelerator.is_local_main_process:
+                progress_bar.set_postfix(
+                    {
+                        "data_times": f"{t_end_data - t_start_data:.3f}",
+                        "model_times": f"{t_end_model - t_start_model:.3f}",
+                    }
+                )
+
             # evaluate model
             if self.completed_steps % self.config.trainer.eval_interval == 0:
                 step_metrics = self.eval_action_model(step_metrics)
 
             # record metrics
+            step_metrics["data_time"] = t_end_data - t_start_data
+            step_metrics["model_time"] = t_end_model - t_start_model
             self._log_metrics(step_metrics)
 
             # save checkpoint
@@ -318,7 +345,7 @@ class VLAMTrainer(TrainerUtils):
         self._finalize_training()
 
         # execute evaluation step
-
+    
     def eval_action_model(self, step_metrics: dict = None) -> float:
         """
         Evaluate the model on the given dataset using the specified metric function.
@@ -345,6 +372,7 @@ class VLAMTrainer(TrainerUtils):
             )
 
             normalized_actions = output_dict["normalized_actions"]  # B, T, D
+            mae_score = np.mean(np.abs(normalized_actions - actions))
 
             actions = np.array(actions)  # convert actions to numpy.ndarray
             # B, Chunk, dim = actions.shape
@@ -353,8 +381,12 @@ class VLAMTrainer(TrainerUtils):
             score = TrainerUtils.euclidean_distance(normalized_actions, actions)
             average_score = score / num_pots
             step_metrics["mse_score"] = average_score
-
-        dist.barrier()
+            step_metrics["mae_score"] = mae_score
+            self.writer.add_scalar("mae_score", step_metrics["mae_score"], self.completed_steps)
+            self.writer.add_scalar("mse_score", step_metrics["mse_score"], self.completed_steps)
+        
+        pass
+        dist.barrier()  # ensure all processes are synchronized
         return step_metrics
 
     def _log_training_config(self):
@@ -372,25 +404,13 @@ class VLAMTrainer(TrainerUtils):
         with self.accelerator.accumulate(self.model):
             self.optimizer.zero_grad()
 
+            # TODO 再出错，mock 小模型查看原因
             # VLA task forward propagation
             with torch.autocast("cuda", dtype=torch.bfloat16):
                 output_dict = self.model.forward(batch_vla)
-                action_loss = output_dict["action_loss"]
-                total_loss = action_loss
+                total_loss = sum(output_dict.values())
+            
             self.accelerator.backward(total_loss)
-
-            dist.barrier()  # @DEBUG
-            pass
-            # VLM task forward propagation
-            with torch.autocast(device_type="cuda", dtype=torch.bfloat16):
-                vlm_output = self.model.qwen_vl_interface(**batch_vlm)
-                vlm_loss = vlm_output.loss * self.config.trainer.loss_scale.vlm
-
-            self.accelerator.backward(vlm_loss)
-
-            pass
-
-            # dist.barrier() #@DEBUG
             # gradient clipping
             if self.config.trainer.gradient_clipping is not None:
                 self.accelerator.clip_grad_norm_(self.model.parameters(), self.config.trainer.gradient_clipping)
@@ -399,12 +419,48 @@ class VLAMTrainer(TrainerUtils):
             self.optimizer.step()
             self.lr_scheduler.step()
 
-            log_dict.update(
-                {
-                    "action_dit_loss": action_loss.item(),
-                    "vlm_loss": vlm_loss.item(),
-                }
-            )
+            self.optimizer.zero_grad()
+            with torch.autocast(device_type="cuda", dtype=torch.bfloat16):
+                vlm_output = self.model.forward(batch_vlm)
+                vlm_loss = sum(vlm_output.values())
+
+            self.accelerator.backward(vlm_loss)
+            # gradient clipping
+            if self.config.trainer.gradient_clipping is not None:
+                self.accelerator.clip_grad_norm_(self.model.parameters(), self.config.trainer.gradient_clipping)
+
+            # optimizer step
+            self.optimizer.step()
+            self.lr_scheduler.step()
+
+            """
+            self.optimizer.zero_grad()
+            #dist.barrier()  # @DEBUG
+            #pass
+            #============= Step 2
+            # VLM task forward propagation
+            with torch.autocast(device_type="cuda", dtype=torch.bfloat16):
+                vlm_output = self.model.forward(batch_vlm)
+                vlm_loss = sum(vlm_output.values())
+
+            self.accelerator.backward(vlm_loss)
+
+            #pass
+
+            #dist.barrier() #@DEBUG
+            # gradient clipping
+            if self.config.trainer.gradient_clipping is not None:
+                self.accelerator.clip_grad_norm_(self.model.parameters(), self.config.trainer.gradient_clipping)
+
+            # optimizer step
+            self.optimizer.step()
+            self.lr_scheduler.step()
+            """
+
+        for k, v in output_dict.items():
+            log_dict[f"vla_{k}"] = v.item()
+        for k, v in vlm_output.items():
+            log_dict[f"vlm_{k}"] = v.item()
         return log_dict
 
     def _finalize_training(self):
@@ -416,10 +472,12 @@ class VLAMTrainer(TrainerUtils):
             state_dict = self.accelerator.get_state_dict(self.model)
             torch.save(state_dict, os.path.join(final_checkpoint, "pytorch_model.pt"))
             logger.info(f"Training complete. Final model saved at {final_checkpoint}")
+            self.writer.flush()
+            self.writer.close()
 
         # close W&B
-        if self.accelerator.is_main_process:
-            wandb.finish()
+        #if self.accelerator.is_main_process:
+        #    wandb.finish()
 
         self.accelerator.wait_for_everyone()
 
@@ -436,7 +494,7 @@ def main(cfg) -> None:
     # build model
     vla = build_framework(cfg)
     # prepare data
-    vla_train_dataloader, vlm_train_dataloader = prepare_data(cfg=cfg, accelerator=accelerator, output_dir=output_dir)
+    vla_train_dataloader, video_train_dataloader = prepare_data(cfg=cfg, accelerator=accelerator, output_dir=output_dir)
     # set optimizer and scheduler
     optimizer, lr_scheduler = setup_optimizer_and_scheduler(model=vla, cfg=cfg)
 
@@ -446,7 +504,7 @@ def main(cfg) -> None:
         cfg=cfg,
         model=vla,
         vla_train_dataloader=vla_train_dataloader,
-        vlm_train_dataloader=vlm_train_dataloader,
+        video_train_dataloader=video_train_dataloader,
         optimizer=optimizer,
         lr_scheduler=lr_scheduler,
         accelerator=accelerator,
