@@ -1,0 +1,36 @@
+.venv/
+.venv-*/
+.tools/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+
+# Models, data, runs, simulator outputs
+models/
+data/
+runs/
+outputs/
+checkpoints/
+*.pt
+*.pth
+*.safetensors
+*.mp4
+wandb/
+
+# Experiment-local heavy artifacts
+experiments/**/artifacts/
+experiments/**/checkpoints/
+experiments/**/videos/
+
+.env
+.env.*
+!.env.example
+.DS_Store
+
+# Dream-RSI runtime state (workspaces, checkpoints, logs, replay events)
+.rsi/
+.rsi-v1*/
+.rsi-archive*/
+.rsi-retention/
