@@ -1,10 +1,11 @@
 /* Scene selection and note hydration only. Input is owned by controls.js. */
-const visibleScenes = DATA.map((s, i) => i).filter((i) => !DATA[i].hidden);
+const visibleScenes = ACTIVE_CHAPTERS;
 function sceneNumber(i) {
-  return i === 0 ? 1 : i;
+  return chapterNumber(i);
 }
 function render() {
   if (window.updateTimeline) window.updateTimeline();
+  if (window.publishPresenterState) window.publishPresenterState();
 }
 function select(n, atEnd = false) {
   beginTransform(n);
@@ -25,7 +26,7 @@ function select(n, atEnd = false) {
     );
   document.getElementById("noteTitle").textContent =
     "Chapter " + sceneNumber(index) + " · " + DATA[index].speaker;
-  document.getElementById("script").textContent = DATA[index].notes;
+  ReadingAssist.render(document.getElementById("script"), DATA[index].notes);
   document.getElementById("delivery").textContent = (
     DATA[index].deliveryCues || []
   )
@@ -67,3 +68,7 @@ window.deck = {
   },
   data: DATA,
 };
+
+ReadingAssist.bind(document.getElementById("reading-aid"), () => {
+  ReadingAssist.render(document.getElementById("script"), DATA[index].notes);
+});

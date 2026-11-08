@@ -45,6 +45,7 @@ window.addEventListener("keydown", (e) => {
       presenter.cancel();
       animation = false;
       p = 1;
+      motion.chapterProgress = 1;
       motion.from = null;
       holdComparison(8);
       render();
@@ -54,6 +55,13 @@ window.addEventListener("keydown", (e) => {
       document.getElementById("notes").hidden = true;
     },
   };
+  if (
+    window.deckReadOnly &&
+    ["ArrowRight", "ArrowLeft", "Space", "Home", "End"].includes(e.code)
+  ) {
+    e.preventDefault();
+    return;
+  }
   if (actions[e.code]) {
     e.preventDefault();
     actions[e.code]();

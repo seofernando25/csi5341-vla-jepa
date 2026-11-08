@@ -1,13 +1,14 @@
-"""Provenance helpers shared by the evaluation and report commands."""
+"""JSON I/O, run records and environment metadata shared by evaluation commands."""
 
 from __future__ import annotations
 
-import hashlib
 import importlib.metadata
 import json
 import os
 import platform
 import subprocess
+import time
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -26,19 +27,36 @@ def write_json(path, value):
     os.replace(temporary, path)
 
 
-def file_hash(path):
-    h = hashlib.sha256()
-    with Path(path).open("rb") as handle:
-        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
-            h.update(chunk)
-    return h.hexdigest()
+PROTOCOL = read_json(ROOT / "evaluation/protocol.json")
 
 
-def source_manifest():
-    files = [ROOT / name for name in ["pyproject.toml", "uv.lock"]]
-    for folder in ["evaluation", "src"]:
-        files += [p for p in (ROOT / folder).rglob("*") if p.suffix in {".py", ".json"}]
-    return {str(p.relative_to(ROOT)): file_hash(p) for p in sorted(files)}
+def run_id(label):
+    return datetime.now(UTC).strftime("%Y%m%dT%H%M%S%fZ") + "-" + label
+
+
+@contextmanager
+def recorded_run(path, record):
+    """Keep `record` in `path` as running, then completed, or failed with the error."""
+    record["status"] = "running"
+    write_json(path, record)
+    started = time.perf_counter()
+    try:
+        yield record
+        if record["status"] == "running":
+            record["status"] = "completed"
+    except BaseException as exc:
+        record.update(status="failed", error_type=type(exc).__name__, error=str(exc))
+        raise
+    finally:
+        record["wall_seconds"] = time.perf_counter() - started
+        write_json(path, record)
+
+
+def episode_seed(task_id, trial, phase, protocol=None):
+    """Simulator seed of one episode; final trials are offset from development trials."""
+    protocol = protocol or PROTOCOL
+    offset = protocol["final_seed_offset"] if phase == "final" else 0
+    return protocol["seed"] + task_id * 1000 + trial + offset
 
 
 def environment():
@@ -62,8 +80,11 @@ def environment():
             packages[name] = None
     try:
         git = subprocess.run(
-            ["git", "rev-parse", "HEAD"], cwd=ROOT, text=True,
-            capture_output=True, check=False,
+            ["git", "rev-parse", "HEAD"],
+            cwd=ROOT,
+            text=True,
+            capture_output=True,
+            check=False,
         )
         revision = git.stdout.strip() if git.returncode == 0 else None
     except FileNotFoundError:
@@ -74,7 +95,6 @@ def environment():
         "platform": platform.system(),
         "packages": packages,
         "git_revision": revision,
-        "source_manifest": source_manifest(),
         "cuda_available": torch.cuda.is_available(),
         "torch_cuda": torch.version.cuda,
     }
