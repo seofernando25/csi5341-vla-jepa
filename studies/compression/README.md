@@ -32,6 +32,42 @@ Evidence: [per-task counts and transitions](reserved_confirmation_milestone.json
 [benchmarks](final_benchmark_milestone.json), [frozen selection](final_selection.json).
 Figures: [final report](../../report/main.pdf).
 
+## Graph execution (C4)
+
+The slowdown above comes from launch overhead, not arithmetic: the stock path launches about 5,000
+kernels per prediction and synchronizes with the host inside the vision tower and decoder
+([launch profile](../evaluation/launch_profile.json)). `evaluation/fastpath.py` captures one CUDA
+graph per instruction, fuses elementwise kernels with `torch.compile`, and dequantizes NF4 with one
+Triton kernel (`evaluation/nf4.py`) that is bit-identical to bitsandbytes. The first call per
+instruction captures and compiles (about 11 s each; priming ten prompts took 109 s), which the
+latencies exclude.
+
+**C4** (`fast-nf4-all-solver1-packed`) is data-free: NF4 on every module, INT8 embedding table (full
+vocabulary), no pruning, no calibration data, one flow step instead of four, packed weights.
+
+| Arm | Success /500 | Δ vs B16 pp [paired 95%] | Gain/loss | Median / p95 ms | Peak GB (alloc. / reserved) |
+|---|---:|---:|---:|---:|---:|
+| B16, stock | 475 | — | — | 77.5 / 80.5 | 5.61 / — |
+| B16, graph engine (`fast-b16-graph`) | 474 | −0.2 [−1.2, +0.8] | 3/4 | 28.5 / 28.9 | 5.70 / — |
+| NF4 all, 4 steps (`fast-nf4-all-packed`) | 486 | +2.2 [+0.8, +3.8] | 14/3 | 36.8 / 37.7 | 1.51 / — |
+| **C4**, NF4 all, 1 step | 490 | +3.0 [+1.4, +4.8] | 18/3 | 31.6 / 32.0 | 1.51 / 2.71 |
+
+Timing-only controls (benchmark phase): B16 graph with one step 24.8 ms; NF4 all, one step, with
+dense bf16 copies of the weights (`fast-nf4-all-solver1`) 24.7 ms at 5.45 GB. Development scores:
+C4 88/100, four-step NF4 83, engine-B16 81 (stock B16: 82).
+
+The engine does not change success (engine-B16 vs stock B16). The +2.2 to +3.0 points appear with
+quantized weights and are concentrated in task 5 (C4: 11 of a net 15 successes), as they were for
+C2 and C3. We report this as unexplained; it is not evidence that quantization improves the policy.
+
+**Task-specific variants (not used in the report).** `fast-nf4-solver1` (dense weights: 477/500,
+20.0 ms, 4.28 GB) and `fast-nf4-solver1-packed` (476/500, 28.8 ms, 1.02 GB) run C1's recipe with one
+flow step. C1's embedding table keeps only the 53 token IDs of the test prompts and rejects every
+other word, and its channel pruning is calibrated on 20 development observations of the same tasks.
+They are kept as evidence. The 1.02 GB figure depends on that restricted vocabulary.
+
+Reproduce: `python -m evaluation.compression.study run --recipe studies/compression/recipes/<id>.json --phase <phase>`.
+
 ## Selection pipeline
 
 | Phase | Trials | Configurations | Purpose |

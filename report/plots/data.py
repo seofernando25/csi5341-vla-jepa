@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from evaluation.analysis import wilson
+from evaluation.analysis import paired_difference, wilson
 from evaluation.common import ROOT
 
 DATA = ROOT / "report" / "data"
@@ -24,6 +24,20 @@ FINAL = {  # compression-study reserved configurations, in report order
     "C1": "deploy-nf4-vision-text-channels-restricted",
     "C2": "deploy-hqq2-vision-action-restricted",
     "C3": "deploy-hqq2-vision-action",
+    "C4": "fast-nf4-all-solver1-packed",  # data-free NF4, full vocabulary, graph engine
+}
+EXTRA = {  # attribution arms: reported in the text, not plotted
+    "N4": "fast-nf4-all-packed",  # C4 with four flow steps
+    "B16g": "fast-b16-graph",  # B16 through the graph engine
+}
+MEASURED = {"C4", *EXTRA}  # reserved results computed from episodes.csv, not the milestone file
+LADDER = {  # latency attribution, benchmark phase only, in report order
+    "B16 stock": "B16",
+    "B16 graph, 4 steps": "fast-b16-graph",
+    "B16 graph, 1 step": "fast-b16-graph-solver1",
+    "NF4 graph, 4 steps": "fast-nf4-all-packed",
+    "NF4 graph, 1 step, dense": "fast-nf4-all-solver1",
+    "NF4 graph, 1 step, packed (C4)": "fast-nf4-all-solver1-packed",
 }
 GB = 1e9
 
@@ -88,6 +102,37 @@ def paired(base: pd.DataFrame, other: pd.DataFrame) -> dict:
     }
 
 
+def measured_reserved(candidate: str) -> dict:
+    """Reserved-trial summary of a candidate from its committed episodes, paired with B16."""
+    base = pd.read_csv(COMP / "measurements" / "B16" / "final" / "episodes.csv")
+    other = pd.read_csv(COMP / "measurements" / candidate / "final" / "episodes.csv")
+    moves = paired(base, other)
+    diff = paired_difference(base.to_dict("records"), other.to_dict("records"))
+    return {
+        "successes": int(other.success.sum()),
+        "task_successes": {str(t): int(g.success.sum()) for t, g in other.groupby("task_id")},
+        "paired_vs_B16": {
+            **diff,
+            "transitions": {
+                "gained_success": moves["gained"],
+                "lost_success": moves["lost"],
+            },
+        },
+    }
+
+
+def latency_ladder(comp: pd.DataFrame) -> dict:
+    """Median latency and peak memory per execution variant, from benchmark-phase summaries."""
+    return {
+        label: {
+            "median_ms": float(comp.loc[cand, "benchmark_pipeline_median_ms"]),
+            "p95_ms": float(comp.loc[cand, "benchmark_pipeline_p95_ms"]),
+            "peak_allocated_gb": float(comp.loc[cand, "benchmark_peak_allocated_bytes"]) / GB,
+        }
+        for label, cand in LADDER.items()
+    }
+
+
 def collect() -> dict:
     summary = load_json(EVAL / "analysis" / "summary.json")["results"]
     t1 = pd.read_csv(EVAL / "analysis" / "T1_summary.csv").set_index("variant")
@@ -114,15 +159,16 @@ def collect() -> dict:
         }
     for variant in ["Q8", "Q4"]:
         rows[variant]["transitions"] = paired(base_eps, episodes(variant))
-    for label, cand in [("B16c", "B16"), *FINAL.items()]:
-        r, res = comp.loc[cand], reserved[cand]
+    for label, cand in [("B16c", "B16"), *FINAL.items(), *EXTRA.items()]:
+        r = comp.loc[cand]
+        res = measured_reserved(cand) if label in MEASURED else reserved[cand]
         rows[label] = {
             "study": "compression",
             "candidate": cand,
             "successes": int(res["successes"]),
             "per_task": [int(res["task_successes"][str(t)]) for t in range(10)],
             "peak_allocated_gb": r.benchmark_peak_allocated_bytes / GB,
-            "weights_gb": r.packed_archive_bytes / GB,
+            "weights_gb": None if pd.isna(r.packed_archive_bytes) else r.packed_archive_bytes / GB,
             "median_ms": r.benchmark_pipeline_median_ms,
             "p95_ms": r.benchmark_pipeline_p95_ms,
         }
@@ -139,6 +185,7 @@ def collect() -> dict:
     failures = base_eps[base_eps.success == 0]
     return {
         "rows": rows,
+        "latency_ladder": latency_ladder(comp),
         "b16_repeat_agreement": float((m.success_x == m.success_y).mean()),
         "b16_failures_at_step_cap": int((failures.steps == failures.steps.max()).sum()),
         "b16_step_cap": int(base_eps.steps.max()),
