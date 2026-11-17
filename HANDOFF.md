@@ -3,19 +3,11 @@
 Live run state only. Everything else is in `CLAUDE.md`, `docs/`, the study READMEs and
 `ROADMAP.md`. Rewrite this file when the state changes; delete it when both runs are merged.
 
-## State, 2026-11-16
+## State, 2026-11-17
 
-The report is four pages and committed on `main`. Next steps and order: `ROADMAP.md` section 4.
-
-| Run | State |
-|---|---|
-| Reserved-500, v1 selection | complete |
-| `program-v2` search | stopped, evidence merged to `main`; do not restart |
-| `program-v4` latency search | live since 16:05 UTC. Worktree `/home/fer/.t3/worktrees/csi5341-vla-jepa/t3-run-program-v4`, branch `t3/run-program-v4` (at `0970b90`), unit `rsi-home-fer-t3-worktrees-csi5341-vla-jepa-t3-run-program-v4-studies-program-v4.service`. Node snapshot: `studies/program-v4/nodes.json` |
-| `program-v3` debiased size search | paused (`STOP` in its study; not resumed). Worktree `/home/fer/.t3/worktrees/csi5341-vla-jepa/t3-b413d091-e2ebc1e810b892e3`, branch `t3/b413d091`, tag `program-v3-debiased`. Evidence (`cycles/`) is uncommitted there. Resume only on Fernando's decision |
-
-Neither branch is merged. Merge each when its run ends, then remove the worktree and delete the
-branch (ROADMAP T21).
+No run is live. The report is complete at five pages on `main`: three searches for memory, one for
+speed, each winner run on the reserved 500. Open: Noah's acknowledgment (T19), the final read by
+both authors (T20), the presentation (T26, due 2026-12-04).
 
 ## Decisions Fernando made (2026-11-15)
 
@@ -33,16 +25,12 @@ branch (ROADMAP T21).
 
 Reserved never guides selection. If v2 ends at two cycles or does worse than v1, the report says so.
 No substitute measurement is passed off as the planned one. Never rerun a reserved cell that has a
-record; a half-finished cell is resumed or reported, never restarted on different states.
+record; a half-finished cell is resumed or reported, never restarted on different states. One exception, disclosed in
+`studies/program-v3/README.md`: our tooling killed a v3 reserved cell after 123 episodes, all
+successes; it was rerun once from the start and the partial record is kept.
 
 ## If the machine rebooted
 
-- v4: from its worktree, `uv run --no-sync vla-rsi start --study-dir studies/program-v4 -- --cycles 3
-  --probe-budget 8 --max-parallelism 1 --promote-top-k 1 --max-hours 8 --max-agent-usd 20
-  --policy-timeout 1200`. It resumes from `loop_state.json`; the stopped first launch is archived,
-  not resumed.
-- v3: same command from its worktree with `--study-dir studies/program-v3 --max-parallelism 2`,
-  after removing `STOP`.
 - Jupyter kernels of `csi5341-a3` stay on the GPU. Never kill another user's processes.
 - Keep `~/.pi/agent/models.json` without a `mistral` block. Policy development needs
   `--policy-timeout 1200`.

@@ -11,7 +11,7 @@ from pathlib import Path
 import matplotlib.pyplot as plt
 
 from report.plots.data import ROOT, optional_json
-from report.plots.style import COL, COLORS, GRID, INK_2, MUTED, OUT, style_axes
+from report.plots.style import COL, COLORS, GRID, INK, INK_2, MUTED, OUT, style_axes, text_ink
 
 RED = "#DC2626"
 LABELS = {  # node id -> what changed, for the jumps that matter
@@ -24,12 +24,17 @@ LABELS = {  # node id -> what changed, for the jumps that matter
         "iter_000-b1-a0": "4-bit weights",
         "iter_000-b2-a2": "3-bit vision, action",
     },
+    "program-v3": {
+        "iter_000-b2-a0": "4-bit text, 8-bit rest",
+        "iter_000-b2-a2": "2 to 3-bit text",
+        "iter_002-b2-a2": "packed 3-bit",
+    },
 }
 LATENCY_LABELS = {
     "iter_000-b0-a0": "CUDA graph",
     "iter_000-b0-a3": "compiled, 4 steps",
-    "iter_001-b0-a1": "2 flow steps",
-    "iter_001-b0-a3": "1 flow step",
+    "iter_001-b0-a2": "2 flow steps",
+    "iter_001-b1-a0": "1 flow step",
 }
 
 
@@ -104,7 +109,7 @@ def _label_jumps(ax, points, labels, scale, color, offsets):
                 (index, points[index]["score"] * scale),
                 xytext=(dx, dy),
                 textcoords="offset points",
-                color=color,
+                color=text_ink(color),
                 fontsize=6.5,
                 va="center",
                 ha="left" if dx >= 0 else "right",
@@ -162,6 +167,11 @@ SIZE_OFFSETS = {
         "iter_000-b1-a0": (6, -14),
         "iter_000-b2-a2": (10, -12),
     },
+    "program-v3": {
+        "iter_000-b2-a0": (6, -12),
+        "iter_000-b2-a2": (6, 11),
+        "iter_002-b2-a2": (-8, -14),
+    },
 }
 
 
@@ -172,15 +182,15 @@ def _remeasured(ax, points):
         ax.plot([i, i], [p["score"] * 100, p["remeasured"] * 100], color=INK_2, lw=0.6, zorder=3)
         ax.scatter([i], [p["remeasured"] * 100], s=14, marker="D", color=INK_2, lw=0, zorder=6)
     if marked:
-        i, p = marked[-1]
+        i, p = marked[0]
         ax.annotate(
             "re-measured",
             (i, p["remeasured"] * 100),
-            xytext=(-5, -13),
+            xytext=(7, -12),
             textcoords="offset points",
             fontsize=6.5,
             color=INK_2,
-            ha="right",
+            ha="left",
             va="center",
             annotation_clip=False,
         )
@@ -200,25 +210,41 @@ def _remeasured(ax, points):
 
 
 def fig_size_timeline(n: dict) -> dict | None:
-    """Memory removed per probe for both size searches, stacked; None without v1 and v2 cycles."""
-    studies = {"program-v1": n.get("dream_rsi") or {}, "program-v2": n.get("dream_rsi_v2") or {}}
+    """Memory removed per probe for the size searches, stacked; None without v1 and v2 cycles."""
+    studies = {
+        "program-v1": n.get("dream_rsi") or {},
+        "program-v2": n.get("dream_rsi_v2") or {},
+        "program-v3": n.get("dream_rsi_v3") or {},
+    }
     series = {name: study_points(c) for name, c in studies.items() if c.get("cycles")}
     if len(series) < 2:
         return None
-    fig, axes = plt.subplots(2, 1, figsize=(COL, 3.1), gridspec_kw={"height_ratios": [1.3, 1]})
-    fig.subplots_adjust(left=0.115, right=0.985, top=0.95, bottom=0.115, hspace=0.5)
-    colors = {"program-v1": COLORS["Q4"], "program-v2": COLORS["C1"]}
-    names = {"program-v1": "First search", "program-v2": "Second search"}
+    rows = len(series)
+    fig, axes = plt.subplots(
+        rows,
+        1,
+        figsize=(COL, 2.8 if rows == 2 else 3.8),
+        gridspec_kw={"height_ratios": [1.3, 1, 1][:rows]},
+    )
+    fig.subplots_adjust(
+        left=0.105, right=0.985, top=0.965, bottom=0.085 if rows > 2 else 0.115, hspace=0.62
+    )
+    colors = {"program-v1": COLORS["Q4"], "program-v2": COLORS["C1"], "program-v3": COLORS["Q8"]}
+    names = {
+        "program-v1": "First search",
+        "program-v2": "Second search",
+        "program-v3": "Third search, code hidden",
+    }
     ledger = {}
     for ax, (name, points) in zip(axes, series.items(), strict=True):
         draw_timeline(ax, points, colors[name], 100.0)
         _label_jumps(ax, points, LABELS[name], 100.0, colors[name], SIZE_OFFSETS[name])
         _remeasured(ax, points)
-        ax.set(xlim=(-0.7, len(points) - 0.3), ylim=(0, 105))
+        ax.set(xlim=(-0.7, len(points) - 0.3), ylim=(0, 114))
         ax.set_xticks(range(3, len(points), 4))
         ax.set_xticklabels([str(i + 1) for i in range(3, len(points), 4)])
-        style_axes(ax, ylabel="Memory removed (%)", yticks=[0, 50, 100])
-        ax.set_title(names[name], loc="left", fontsize=7, color=INK_2, pad=2)
+        style_axes(ax, yticks=[0, 50, 100])
+        ax.set_title(names[name], loc="left", fontsize=7, fontweight="medium", color=INK, pad=4)
         best = running_best(points)
         ledger[name] = {
             "probes": len(points),
@@ -238,6 +264,7 @@ def fig_size_timeline(n: dict) -> dict | None:
             ],
         }
     axes[-1].set_xlabel("Probe, in search order")
+    fig.supylabel("Memory removed (%)", fontsize=7.5, color=INK_2, x=0.01)
     fig.savefig(OUT / "size-timeline.pdf")
     plt.close(fig)
     return ledger
@@ -296,11 +323,11 @@ def fig_latency_timeline(n: dict, nodes_path: Path) -> dict | None:
         {
             "iter_000-b0-a0": (4, -12),
             "iter_000-b0-a3": (-5, 8),
-            "iter_001-b0-a1": (5, -11),
-            "iter_001-b0-a3": (4, 9),
+            "iter_001-b0-a2": (5, -11),
+            "iter_001-b1-a0": (4, 9),
         },
     )
-    ax.set(xlim=(-0.5, len(points) - 0.5), ylim=(-0.1, 5.4))
+    ax.set(xlim=(-0.5, len(points) - 0.5), ylim=(-0.1, 6.0))
     ax.set_xticks(range(len(points)))
     ax.set_xticklabels([str(i + 1) for i in range(len(points))])
     style_axes(

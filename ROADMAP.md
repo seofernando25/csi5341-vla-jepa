@@ -113,6 +113,7 @@ mistake in the draft once); trusting timings taken while the GPU was shared.
 2. Run 500 reserved episodes per winner; re-measure latency on an idle GPU.
 3. List the levers each winner used (graph capture, fusion, custom kernels, fewer flow steps).
 *Done when* the results and the freeze record are committed.
+*Status.* Done: [program-v4](studies/program-v4/README.md) selection and reserved 500.
 
 #### T1. Resume the debiased size search (v3, paused)
 *Why.* The first two searches could read our compression code and were handed the 53 prompt
@@ -123,9 +124,12 @@ token ids, and most nodes used both. v3 hides both, so it shows what the search 
 3. Commit the evidence with relative paths.
 *Traps.* Comparing v3's best memory with v1's without saying v1 had the hints.
 *Done when* three cycles are recorded and the watchdog reports no leak.
+*Status.* Done: three cycles, [program-v3](studies/program-v3/README.md). Nodes still hardcode or
+re-derive the prompt token ids.
 
 #### T2. Reserved-500 for the v3 winners
 Same steps as T5, with memory measured under the fixed rule.
+*Status.* Done: reserved 500 for each cycle's best node, in [program-v3](studies/program-v3/README.md).
 
 #### T6. Episode-level failure analysis
 *Why.* The proposal promised analysis on "identical observation sequences" and "downstream action
@@ -163,22 +167,20 @@ readable at 3.5 in; a success rate starts at 0, a difference may centre on 0.
 
 ### 3.3 Report text
 
-- **T14. v3 in the search section.** Say what the search found without the hints, and whether it
-  still removes modules before it quantizes. If it finds less, say that is the cost of the hints.
-- **T15. Latency subsection.** Partial text in ("Searching for speed"); final numbers pending T4/T5. The score, the guards in one paragraph, the result, the levers used,
-  and how the best result compares with our hand-built graph.
+- **T14. v3 in the search section.** Done: the third search, with the code hidden, reached 82.8 % and 480/500
+  reserved, about what the hinted first search found.
+- **T15. Latency subsection.** Done: reserved and idle-GPU timing for the three v4 winners.
 - **T16. Trajectory paragraph** in "Why 2 bits breaks", after T6.
-- **T17. Voice pass** on every new paragraph: Haiku first, then a line-by-line check that no number
-  or claim moved.
-- **T18. Page budget.** At most 5 pages. If it overflows, merge the two timelines first, then cut the
-  action-error figure, and only then cut text.
+- **T17. Voice pass.** Done 2026-11-17: Haiku wrote v3 in, then a separate Haiku review checked
+  numbers against the evidence, plain language and every figure. Recheck after any new paragraph.
+- **T18. Page budget.** Done: 5 pages, no overfull boxes.
 - **T19. Acknowledgment.** Noah confirms the sentence about his work.
 - **T20. Final read.** Both authors read the PDF once, aloud if possible.
 
 ### 3.4 Codebase and docs cleanup
 
-- **T21. Branches.** Open: the v3 and v4 runs are still live. Merge each worktree branch when its
-  run ends; remove the worktree and delete the branch the same day.
+- **T21. Branches.** Done: the v3 and v4 runs ended and their evidence is on `main`; the v3
+  worktree and branch are removed (tag `program-v3-debiased` stays).
 - **T22. Handoff.** Done: the swapped v1 winner results are corrected.
 - **T23. Format figure.** Done: `fig_format` is retired and the report does not use it.
 - **T24. Study READMEs.** Done: `studies/program-v3/README.md` and `studies/program-v4/README.md`
