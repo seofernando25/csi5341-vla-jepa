@@ -2,11 +2,11 @@
 
 Examples:
   python -m evaluation.compression.study calibrate
-  python -m evaluation.compression.study run --recipe studies/compression/recipes/deploy-hqq2-vision-action.json --phase smoke
+  python -m evaluation.compression.study run --recipe studies/program-v1/recipes/<id>.json --phase smoke
 
 Phases: screen (action change on 80 fixed frames), smoke/development/final (1/10/50 rollouts
 per task), size (packed archive bytes), benchmark (latency and memory). Results go to
-studies/compression/measurements/<recipe>/<phase>/.
+studies/program-v1/measurements/<recipe>/<phase>/.
 """
 
 from __future__ import annotations
@@ -23,7 +23,7 @@ import torch
 from evaluation.common import PROTOCOL, environment, read_json, recorded_run, write_json
 from evaluation.compression import calibration as calib
 from evaluation.compression.inventory import serialize, storage_inventory
-from evaluation.compression.recipes import apply
+from evaluation.compression.recipes import apply, validate
 from evaluation.fastpath import attach
 from evaluation.models import load_policy
 from evaluation.pipeline import Pipeline, inference_autocast, observation_bank
@@ -34,13 +34,12 @@ ROLLOUT_EPISODES = {"smoke": 1, "development": 10, "final": 50}
 SCREEN_WARMUP = 10
 
 
-def screen(recipe, policy, calibration, predictions=80):
+def screen(policy, calibration, predictions=80, compiled=False):
     """Latency, memory and action change against B16 on bank frames outside calibration."""
     bank = observation_bank()
     references = torch.load(calib.REFERENCES, weights_only=True)
     pipeline = Pipeline(policy)
     test_indices = [i for i in range(len(bank)) if i not in calibration["bank_indices"]]
-    compiled = any(change["method"] == "compile_linears" for change in recipe["changes"])
     priming = prime_shapes(policy, pipeline, bank) if compiled else None
     gc.collect()
     torch.cuda.empty_cache()
@@ -140,10 +139,13 @@ def deployed_architecture(policy):
     }
 
 
-def run(recipe_path, phase, predictions):
+def run(recipe_path, phase, predictions, measurements_root=None):
     calib.setup()
-    recipe = read_json(recipe_path)
-    folder = calib.STUDY / "measurements" / recipe["id"] / phase
+    recipe = validate(read_json(recipe_path), recipe_path)
+    root = (
+        Path(measurements_root) if measurements_root is not None else calib.STUDY / "measurements"
+    )
+    folder = root / recipe["id"] / phase
     if folder.exists():
         raise FileExistsError(f"Preserve previous {recipe['id']}/{phase}")
     folder.mkdir(parents=True)
@@ -164,7 +166,8 @@ def run(recipe_path, phase, predictions):
         torch.cuda.empty_cache()
         write_json(folder / "run.json", record)
         if phase == "screen":
-            record["summary"], rows = screen(recipe, policy, calibration, predictions)
+            compiled = any(change["method"] == "compile_linears" for change in recipe["changes"])
+            record["summary"], rows = screen(policy, calibration, predictions, compiled=compiled)
             write_json(folder / "observations.json", rows)
         elif phase == "benchmark":
             record["summary"] = benchmark(policy, recipe["id"], folder)
@@ -187,20 +190,68 @@ def run(recipe_path, phase, predictions):
 
 
 def main():
+    from evaluation.compression.solution import PHASES as SOLUTION_PHASES
+
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("calibrate")
+    derive_parser = commands.add_parser(
+        "derive-calibration", help="Write a calibration artifact with fields removed"
+    )
+    derive_parser.add_argument("--source", type=Path, default=calib.CALIBRATION)
+    derive_parser.add_argument("--out", type=Path, required=True)
+    derive_parser.add_argument(
+        "--drop", default="token_ids", help="Comma-separated fields to remove"
+    )
     run_parser = commands.add_parser("run")
     run_parser.add_argument("--recipe", type=Path, required=True)
     run_parser.add_argument(
         "--phase", choices=["screen", *ROLLOUT_EPISODES, "size", "benchmark"], default="screen"
     )
     run_parser.add_argument("--predictions", type=int, default=80)
+    run_parser.add_argument(
+        "--measurements-root",
+        type=Path,
+        default=None,
+        help="Directory for <recipe>/<phase>/ results; default studies/program-v1/measurements.",
+    )
+    solution_parser = commands.add_parser("solution", help="Evaluate an agent-written solution.py")
+    solution_parser.add_argument("--workspace", type=Path, required=True)
+    solution_parser.add_argument("--phase", choices=list(SOLUTION_PHASES), required=True)
+    solution_parser.add_argument(
+        "--allow-reserved",
+        action="store_true",
+        help="Run the reserved (final) phase. Required for --phase final.",
+    )
+    solution_parser.add_argument("--out", type=Path, required=True)
+    solution_parser.add_argument(
+        "--protocol",
+        type=Path,
+        default=None,
+        help="Study protocol.json; default $VLA_PROTOCOL, then studies/program-v1/protocol.json",
+    )
     args = parser.parse_args()
     if args.command == "calibrate":
         calib.calibrate()
+    elif args.command == "derive-calibration":
+        fields = [name for name in args.drop.split(",") if name]
+        kept = calib.derive(args.source, args.out, fields)
+        print(json.dumps({"artifact": str(args.out), "fields": kept}))
+    elif args.command == "solution":
+        from evaluation.compression.solution import run_solution
+
+        if args.phase == "final" and not args.allow_reserved:
+            parser.error("--phase final requires --allow-reserved")
+        result = run_solution(
+            args.workspace,
+            args.phase,
+            args.out,
+            allow_reserved=args.allow_reserved,
+            protocol=args.protocol,
+        )
+        print(json.dumps({"status": result["status"], "phase": args.phase}))
     else:
-        run(args.recipe, args.phase, args.predictions)
+        run(args.recipe, args.phase, args.predictions, args.measurements_root)
 
 
 if __name__ == "__main__":

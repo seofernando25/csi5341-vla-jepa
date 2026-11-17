@@ -1,4 +1,12 @@
-"""Report inputs read from committed evidence under studies/, plus derived statistics."""
+"""Report inputs read from committed evidence under studies/, plus derived statistics.
+
+Every reader is non-fatal: an absent study directory or record yields a `status` stub
+(`{"status": "missing", ...}`) or an empty frame, never an exception, so the plots build can
+run before the clean-room evidence lands.
+
+Cells are addressed by plan id: `measurements/<recipe>/<phase>/run.json`, where `<recipe>` is a
+file stem under `recipes/`. Nothing here reads pre-cleanroom evidence.
+"""
 
 from __future__ import annotations
 
@@ -13,37 +21,35 @@ from evaluation.analysis import paired_difference, wilson
 from evaluation.common import ROOT
 
 DATA = ROOT / "report" / "data"
-EVAL = ROOT / "studies" / "evaluation"
-COMP = ROOT / "studies" / "compression"
-RUNS = {
-    "B16": "20260924T171416675676Z-B16-rollout",
-    "Q8": "20260924T174749793177Z-Q8-rollout",
-    "Q4": "20260924T183120067911Z-Q4-rollout",
-}
-FINAL = {  # compression-study reserved configurations, in report order
-    "C1": "deploy-nf4-vision-text-channels-restricted",
-    "C2": "deploy-hqq2-vision-action-restricted",
-    "C3": "deploy-hqq2-vision-action",
-    "C4": "fast-nf4-all-solver1-packed",  # data-free NF4, full vocabulary, graph engine
-}
-EXTRA = {  # attribution arms: reported in the text, not plotted
-    "N4": "fast-nf4-all-packed",  # C4 with four flow steps
-    "B16g": "fast-b16-graph",  # B16 through the graph engine
-}
-MEASURED = {"C4", *EXTRA}  # reserved results computed from episodes.csv, not the milestone file
-LADDER = {  # latency attribution, benchmark phase only, in report order
-    "B16 stock": "B16",
-    "B16 graph, 4 steps": "fast-b16-graph",
-    "B16 graph, 1 step": "fast-b16-graph-solver1",
-    "NF4 graph, 4 steps": "fast-nf4-all-packed",
-    "NF4 graph, 1 step, dense": "fast-nf4-all-solver1",
-    "NF4 graph, 1 step, packed (C4)": "fast-nf4-all-solver1-packed",
-}
+STUDY = ROOT / "studies" / "program-v1"  # clean-room recipes, measurements and Dream-RSI cycles
 GB = 1e9
+ROLLOUT_PHASES = ("smoke", "development", "final")
+PHASES = ("screen", *ROLLOUT_PHASES, "size", "benchmark")
 
 
 def load_json(path: Path):
     return json.loads(path.read_text())
+
+
+def optional_json(path: Path) -> dict | None:
+    """Parsed JSON, or None when the record is absent or half-written."""
+    try:
+        return json.loads(path.read_text())
+    except (OSError, json.JSONDecodeError):
+        return None
+
+
+def rel(path: Path) -> str:
+    """Repository-relative path for provenance, falling back outside the repository."""
+    try:
+        return str(Path(path).relative_to(ROOT))
+    except ValueError:
+        return str(path)
+
+
+def missing(path: Path, what: str) -> dict:
+    """Status stub a reader returns instead of raising when its evidence is absent."""
+    return {"status": "missing", "what": what, "source": rel(path)}
 
 
 def parameter_census() -> dict:
@@ -87,110 +93,271 @@ def parameter_census() -> dict:
     return census
 
 
-def episodes(variant: str) -> pd.DataFrame:
-    return pd.read_csv(EVAL / "runs" / RUNS[variant] / "episodes.csv")
-
-
-def paired(base: pd.DataFrame, other: pd.DataFrame) -> dict:
-    merged = base.merge(other, on=["task_id", "initial_state_hash"], suffixes=("_b", "_o"))
-    assert len(merged) == 500
-    b, o = merged.success_b, merged.success_o
+def plan() -> dict:
+    """Pre-registered precision plan: arms, hypotheses and gates."""
+    path = STUDY / "precision_surface_plan.json"
+    record = optional_json(path)
+    if record is None:
+        return missing(path, "precision surface plan")
     return {
-        "gained": int(((b == 0) & (o == 1)).sum()),
-        "lost": int(((b == 1) & (o == 0)).sum()),
-        "both_failed": int(((b == 0) & (o == 0)).sum()),
+        "status": "ok",
+        "source": rel(path),
+        "arms": record["arms"],
+        "hypotheses": record["hypotheses"],
+        "decision_rules": record["decision_rules"],
     }
 
 
-def measured_reserved(candidate: str) -> dict:
-    """Reserved-trial summary of a candidate from its committed episodes, paired with B16."""
-    base = pd.read_csv(COMP / "measurements" / "B16" / "final" / "episodes.csv")
-    other = pd.read_csv(COMP / "measurements" / candidate / "final" / "episodes.csv")
-    moves = paired(base, other)
-    diff = paired_difference(base.to_dict("records"), other.to_dict("records"))
+def recipes() -> dict:
+    """Every authored recipe, keyed by plan id."""
+    return {path.stem: load_json(path) for path in sorted((STUDY / "recipes").glob("*.json"))}
+
+
+def cells() -> dict:
+    """`{recipe: {phase: record}}` for every completed cell under measurements/."""
+    root = STUDY / "measurements"
+    found: dict = {}
+    for path in sorted(root.glob("*/*/run.json")):
+        record = optional_json(path)
+        if record is None or record.get("status") != "completed":
+            continue
+        found.setdefault(path.parent.parent.name, {})[path.parent.name] = record
+    return found
+
+
+def effective_bits(summary: dict) -> dict:
+    """`8 S(x)/N(x)` per module root, from the per-module storage the run recorded."""
+    out = {}
+    for name, module in (summary.get("modules") or {}).items():
+        elements = module.get("logical_parameter_elements")
+        storage = module.get("resident_tensor_storage_bytes")
+        if elements and storage:
+            out[name] = 8 * storage / elements
+    return out
+
+
+def wilson_pct(successes, episodes):
+    return [100 * value for value in wilson(int(successes), int(episodes))]
+
+
+def audit_record(study: Path) -> dict[str, dict]:
+    """Post-fix score and audit class per node, from the exploit re-measure record."""
+    record = optional_json(study / "exploit" / "remeasure.json") or {}
     return {
-        "successes": int(other.success.sum()),
-        "task_successes": {str(t): int(g.success.sum()) for t, g in other.groupby("task_id")},
-        "paired_vs_B16": {
-            **diff,
-            "transitions": {
-                "gained_success": moves["gained"],
-                "lost_success": moves["lost"],
-            },
-        },
+        node["node"]: node
+        for node in record.get("nodes", [])
+        if isinstance(node, dict) and node.get("node")
     }
 
 
-def latency_ladder(comp: pd.DataFrame) -> dict:
-    """Median latency and peak memory per execution variant, from benchmark-phase summaries."""
+def _final_episodes(candidate: str) -> Path:
+    """Reserved episodes for a recipe cell (`measurements/`) or a solution cell (`reserved/`)."""
+    for path in (
+        STUDY / "measurements" / candidate / "final" / "episodes.csv",
+        STUDY / "reserved" / candidate / "final" / "episodes.csv",
+    ):
+        if path.exists():
+            return path
+    return STUDY / "measurements" / candidate / "final" / "episodes.csv"
+
+
+def reserved_pair(candidate: str) -> dict | None:
+    """Paired reserved difference against B16, or None when either arm is incomplete."""
+    base_path = STUDY / "measurements" / "B16" / "final" / "episodes.csv"
+    other_path = _final_episodes(candidate)
+    if not (base_path.exists() and other_path.exists()):
+        return None
+    base, other = pd.read_csv(base_path), pd.read_csv(other_path)
+    try:
+        difference = paired_difference(base.to_dict("records"), other.to_dict("records"))
+        merged = base.merge(other, on=["task_id", "initial_state_hash"], suffixes=("_b", "_o"))
+    except (KeyError, ValueError):
+        return None
     return {
-        label: {
-            "median_ms": float(comp.loc[cand, "benchmark_pipeline_median_ms"]),
-            "p95_ms": float(comp.loc[cand, "benchmark_pipeline_p95_ms"]),
-            "peak_allocated_gb": float(comp.loc[cand, "benchmark_peak_allocated_bytes"]) / GB,
+        "difference_pp": difference["difference_pp"],
+        "ci95_pp": difference["ci95_pp"],
+        "per_task": {str(t): int(g.success.sum()) for t, g in other.groupby("task_id")},
+        "gained": int(((merged.success_b == 0) & (merged.success_o == 1)).sum()),
+        "lost": int(((merged.success_b == 1) & (merged.success_o == 0)).sum()),
+    }
+
+
+def compact(candidate: str, phases: dict, family: str | None) -> dict:
+    """One report row per recipe, holding only the cells that exist."""
+    row: dict = {"recipe": candidate, "family": family}
+    screen = phases.get("screen", {}).get("summary", {})
+    if screen:
+        row["screen_mean_arm_change_mse"] = screen.get("mean_physical_arm_change_mse")
+        row["screen_gripper_disagreement"] = screen.get("mean_gripper_disagreement")
+        if "peak_allocated_bytes" in screen:
+            row["screen_peak_allocated_gb"] = screen["peak_allocated_bytes"] / GB
+        row["effective_bits"] = effective_bits(screen)
+    for phase in ROLLOUT_PHASES:
+        summary = phases.get(phase, {}).get("summary")
+        if not summary:
+            continue
+        successes, episodes = summary.get("successes"), summary.get("episodes")
+        row[f"{phase}_successes"] = int(successes)
+        row[f"{phase}_episodes"] = int(episodes)
+        row[f"{phase}_success_pct"] = 100 * int(successes) / int(episodes)
+        row[f"{phase}_wilson_pct"] = wilson_pct(successes, episodes)
+    benchmark = phases.get("benchmark", {}).get("summary")
+    if benchmark:
+        row["benchmark_peak_allocated_gb"] = (
+            max(peak["allocated_bytes"] for peak in benchmark["memory_peaks"]) / GB
+        )
+        row["benchmark_median_ms"] = benchmark["pipeline"]["median_ms"]
+        row["benchmark_p95_ms"] = benchmark["pipeline"]["p95_ms"]
+        row.setdefault("effective_bits", effective_bits(benchmark))
+    size = phases.get("size", {}).get("summary")
+    if size:
+        row["weights_gb"] = size["serialized_weights"]["bytes"] / GB
+    elif benchmark and "serialized_weights" in benchmark:
+        row["weights_gb"] = benchmark["serialized_weights"]["bytes"] / GB
+    pair = reserved_pair(candidate)
+    if pair is not None:
+        row["final_paired_pp"] = [pair["difference_pp"], *pair["ci95_pp"]]
+        row["final_per_task"] = pair["per_task"]
+        row["final_transitions"] = {"gained": pair["gained"], "lost": pair["lost"]}
+    row["source"] = rel(STUDY / "measurements" / candidate)
+    return {key: value for key, value in row.items() if value is not None}
+
+
+def peak_gb(row: dict) -> float:
+    """Peak allocated memory, preferring the benchmark phase over the screen."""
+    return row.get("benchmark_peak_allocated_gb", row.get("screen_peak_allocated_gb"))
+
+
+def latency_ladder(rows: dict) -> dict:
+    """Median latency, p95 and peak memory per recipe that has a benchmark phase."""
+    return {
+        candidate: {
+            "median_ms": row["benchmark_median_ms"],
+            "p95_ms": row["benchmark_p95_ms"],
+            "peak_allocated_gb": row["benchmark_peak_allocated_gb"],
         }
-        for label, cand in LADDER.items()
+        for candidate, row in rows.items()
+        if "benchmark_median_ms" in row
+    }
+
+
+def _node_file(root: Path, cell: str, name: str) -> dict:
+    """First record named `name` for a node, wherever its cycle lives."""
+    for path in sorted((root / "cycles").glob(f"*/nodes/{cell}/{name}")):
+        return optional_json(path) or {}
+    return {}
+
+
+def _reserved_trials(root: Path) -> int:
+    """Reserved episodes a complete cell must record, from the study protocol."""
+    protocol = optional_json(root / "protocol.json") or {}
+    phases = protocol.get("phases") or {}
+    return int((phases.get("reserved") or {}).get("trials", 500))
+
+
+def solution_reserved(study: Path | None = None) -> dict:
+    """Reserved-500 for Dream-RSI solution cells: success, paired difference, memory, development."""
+    root = Path(study) if study is not None else STUDY
+    base_path = root / "measurements" / "B16" / "final" / "episodes.csv"
+    if not base_path.exists():
+        base_path = STUDY / "measurements" / "B16" / "final" / "episodes.csv"
+    audit = audit_record(root)
+    expected = _reserved_trials(root)
+    cells = []
+    for path in sorted((root / "reserved").glob("*/final/episodes.csv")):
+        cell = path.parent.parent.name
+        result = optional_json(path.parent / "result.json") or {}
+        if result.get("status") != "ok":
+            continue
+        rows = pd.read_csv(path)
+        if expected and len(rows) < expected:
+            continue
+        successes, episodes = int(rows.success.sum()), len(rows)
+        entry = {
+            "cell": cell,
+            "successes": successes,
+            "episodes": episodes,
+            "success_pct": 100 * successes / episodes if episodes else None,
+            "wilson_pct": wilson_pct(successes, episodes) if episodes else None,
+            "source": rel(path),
+        }
+        if base_path.exists():
+            base = pd.read_csv(base_path)
+            try:
+                difference = paired_difference(base.to_dict("records"), rows.to_dict("records"))
+                entry["difference_pp"] = difference["difference_pp"]
+                entry["ci95_pp"] = difference["ci95_pp"]
+            except (KeyError, ValueError):
+                pass
+        fixed = (audit.get(cell) or {}).get("new") or {}
+        sizes = _node_file(root, cell, "score.json").get("sizes") or {}
+        resident = fixed.get("resident_bytes") or sizes.get("resident_bytes")
+        baseline = fixed.get("baseline_resident_bytes") or sizes.get("baseline_resident_bytes")
+        if resident and baseline:
+            entry["resident_gb"] = resident / GB
+            entry["size_reduction"] = 1 - resident / baseline
+        development = _node_file(root, cell, "development.json")
+        if development.get("successes") is not None:
+            entry["development_successes"] = int(development["successes"])
+            entry["development_episodes"] = int(development.get("episodes") or 0)
+        cells.append(entry)
+    return {
+        "status": "ok" if cells else "empty",
+        "source": rel(root / "reserved"),
+        "cells": cells,
+    }
+
+
+def reserved_summary(study: Path | None = None) -> dict:
+    """The frozen selection's reserved summary: per-cell success, memory and paired difference."""
+    root = Path(study) if study is not None else STUDY
+    path = root / "reserved" / "summary.json"
+    record = optional_json(path)
+    if record is None:
+        return missing(path, "reserved summary")
+    cells = []
+    for cell in record.get("cells", []):
+        memory = cell.get("memory") or {}
+        cells.append(
+            {
+                "cell": cell.get("cell"),
+                "kind": cell.get("kind"),
+                "development": cell.get("development"),
+                "reserved": cell.get("reserved"),
+                "memory_removed": memory.get("removed"),
+                "memory_rule": memory.get("rule"),
+                "paired_vs_B16": cell.get("paired_vs_B16"),
+            }
+        )
+    return {
+        "status": "ok",
+        "source": rel(path),
+        "complete": record.get("complete"),
+        "cells": cells,
     }
 
 
 def collect() -> dict:
-    summary = load_json(EVAL / "analysis" / "summary.json")["results"]
-    t1 = pd.read_csv(EVAL / "analysis" / "T1_summary.csv").set_index("variant")
-    comp = pd.read_csv(COMP / "summary.csv").set_index("candidate")
-    reserved = load_json(COMP / "reserved_confirmation_milestone.json")["candidates"]
-    base_eps = episodes("B16")
-    rows = {}
-    for variant in ["B16", "Q8", "Q4", "S500"]:
-        r = summary[variant]
-        rows[variant] = {
-            "study": "quantization",
-            "successes": int(r["success"]["successes"]),
-            "per_task": [int(r["success"]["per_task"][str(t)]["successes"]) for t in range(10)],
-            "peak_allocated_gb": r["timing"]["peak_allocated_bytes"] / GB,
-            "peak_reserved_gb": r["timing"]["peak_reserved_bytes"] / GB,
-            "weights_gb": r["timing"]["serialized_weights_bytes"] / GB,
-            "median_ms": r["timing"]["pipeline"]["median_ms"],
-            "p95_ms": r["timing"]["pipeline"]["p95_ms"],
-            "paired_pp": [
-                float(t1.loc[variant, "difference_pp"]),
-                float(t1.loc[variant, "difference_ci95_low_pp"]),
-                float(t1.loc[variant, "difference_ci95_high_pp"]),
-            ],
-        }
-    for variant in ["Q8", "Q4"]:
-        rows[variant]["transitions"] = paired(base_eps, episodes(variant))
-    for label, cand in [("B16c", "B16"), *FINAL.items(), *EXTRA.items()]:
-        r = comp.loc[cand]
-        res = measured_reserved(cand) if label in MEASURED else reserved[cand]
-        rows[label] = {
-            "study": "compression",
-            "candidate": cand,
-            "successes": int(res["successes"]),
-            "per_task": [int(res["task_successes"][str(t)]) for t in range(10)],
-            "peak_allocated_gb": r.benchmark_peak_allocated_bytes / GB,
-            "weights_gb": None if pd.isna(r.packed_archive_bytes) else r.packed_archive_bytes / GB,
-            "median_ms": r.benchmark_pipeline_median_ms,
-            "p95_ms": r.benchmark_pipeline_p95_ms,
-        }
-        if "paired_vs_B16" in res:
-            p = res["paired_vs_B16"]
-            rows[label]["paired_pp"] = [p["difference_pp"], *p["ci95_pp"]]
-            rows[label]["transitions"] = p["transitions"]
-    for row in rows.values():
-        row["success_pct"] = row["successes"] / 5
-        row["wilson_pct"] = [100 * v for v in wilson(row["successes"], 500)]
-    # Episode-level reproducibility of the B16 control across the two studies.
-    comp_b16 = pd.read_csv(COMP / "measurements" / "B16" / "final" / "episodes.csv")
-    m = base_eps.merge(comp_b16, on=["task_id", "initial_state_hash"])
-    failures = base_eps[base_eps.success == 0]
-    return {
-        "rows": rows,
-        "latency_ladder": latency_ladder(comp),
-        "b16_repeat_agreement": float((m.success_x == m.success_y).mean()),
-        "b16_failures_at_step_cap": int((failures.steps == failures.steps.max()).sum()),
-        "b16_step_cap": int(base_eps.steps.max()),
-        "b16_task5_failures": int((failures.task_id == 5).sum()),
+    """Compact rows for every measured recipe, plus the B16 failure diagnostics."""
+    root = STUDY / "measurements"
+    if not root.is_dir():
+        return missing(root, "clean-room measurements")
+    families = {name: recipe.get("family") for name, recipe in recipes().items()}
+    rows = {
+        candidate: compact(candidate, phases, families.get(candidate))
+        for candidate, phases in cells().items()
     }
+    out: dict = {"status": "ok", "rows": rows, "latency_ladder": latency_ladder(rows)}
+    base_path = root / "B16" / "final" / "episodes.csv"
+    if base_path.exists():
+        base = pd.read_csv(base_path)
+        failures = base[base.success == 0]
+        out.update(
+            b16_failures_at_step_cap=int((failures.steps == failures.steps.max()).sum()),
+            b16_step_cap=int(base.steps.max()),
+            b16_task5_failures=int((failures.task_id == 5).sum()),
+        )
+    return out
 
 
 def memory_ceiling(census: dict, b16_peak_gb: float) -> dict:
@@ -204,41 +371,53 @@ def memory_ceiling(census: dict, b16_peak_gb: float) -> dict:
     return out
 
 
-def component_of(candidate: str) -> str:
-    if candidate.startswith("deploy"):
-        return "joint"
-    for prefix, comp in [
-        ("text", "language"),
-        ("vision", "vision"),
-        ("merger", "vision"),
-        ("action", "action"),
-        ("quantvla", "action"),
-    ]:
-        if candidate.startswith(prefix):
-            return comp
+def component_of(candidate: str, family: str | None) -> str:
+    """Module group a recipe targets, from its declared family."""
+    text = f"{family or ''} {candidate}"
+    for key in ("joint", "language", "vision", "action"):
+        if key in text:
+            return "language" if key == "language" else key
     return "other"
 
 
-def smoke(comp: pd.DataFrame, name: str) -> float:
-    """10-trial smoke successes of one recipe; NaN when it was not tested."""
-    return float(comp.loc[name, "smoke_successes"]) if name in comp.index else math.nan
-
-
-def divergence() -> pd.DataFrame:
-    comp = pd.read_csv(COMP / "summary.csv")
-    rows = []
-    for cand, smoke in zip(comp.candidate, comp.smoke_successes, strict=True):
-        path = COMP / "measurements" / cand / "screen" / "observations.json"
-        if pd.isna(smoke) or not path.exists():
-            continue
-        obs = pd.DataFrame(load_json(path))
-        rows.append(
+def policy_dev(study: Path) -> dict:
+    """In-sample and held-out replay value of each cycle's policy rewrite."""
+    cells = []
+    for path in sorted((study / "policies").glob("*/selection.json")):
+        record = optional_json(path) or {}
+        heldout = record.get("heldout") or {}
+        means = heldout.get("mean_V_by_slot") or {}
+        slot = record.get("selected_slot")
+        cells.append(
             {
-                "candidate": cand,
-                "arm_mse": obs.physical_arm_change_mse.mean(),
-                "gripper": obs.gripper_disagreement.mean(),
-                "smoke": int(smoke),
-                "component": component_of(cand),
+                "cycle": record.get("cycle_id"),
+                "incumbent_in_sample_V": record.get("incumbent_in_sample_V"),
+                "selected_in_sample_V": record.get("selected_in_sample_V"),
+                "heldout_delta_vs_incumbent": record.get("heldout_delta_vs_incumbent"),
+                "heldout_incumbent_V": means.get("m0_incumbent"),
+                "heldout_selected_V": means.get(slot) if slot else None,
             }
         )
-    return pd.DataFrame(rows)
+    return {
+        "status": "ok" if cells else "empty",
+        "source": rel(study / "policies"),
+        "cycles": cells,
+    }
+
+
+def recovery_dev() -> dict:
+    """SmolVLM four-layer RGB recovery vs B16 on 100 development trials."""
+    path = ROOT / "studies" / "recovery" / "diagnostics" / "expanded_development_pair.json"
+    d = optional_json(path)
+    if d is None:
+        return missing(path, "recovery development pair")
+    episodes_n = int(d["episodes_per_model"])
+    rec = int(d["parent_successes"])
+    base = int(d["baseline_successes"])
+    return {
+        "recovered_successes": rec,
+        "baseline_successes": base,
+        "episodes": episodes_n,
+        "recovered_wilson_pct": [100 * v for v in wilson(rec, episodes_n)],
+        "baseline_wilson_pct": [100 * v for v in wilson(base, episodes_n)],
+    }

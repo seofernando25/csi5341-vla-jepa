@@ -1,30 +1,65 @@
 # Studies
 
-Compact evidence for every experiment. The [final report](../report/main.pdf) summarizes them;
-`report/plots/` reads its numbers from here.
+## Clean-room reset (2026-11-15)
 
-| Study | Question | Status and headline | Folder |
+The pre-cleanroom compression and Dream-RSI evidence was deleted from the working tree. It remains
+in git history at tag `pre-cleanroom-20261115`. Nothing from that tree is reused, pooled, or cited.
+
+The new evidence base is [program-v1/](program-v1/README.md). It holds the frozen protocol, the
+pre-registered precision surface with its development measurements, and the Dream-RSI cycles. Its
+README states what is measured and what is still running.
+
+## Open Dream-RSI namespaces
+
+[program-v2/](program-v2/README.md) holds the Dream-RSI search under the open protocol: shell, GPU
+and network for the policy agent, anytime policy steps, live `plan_grid` under caps, and the fixed
+memory rule. It starts from the baseline policy with no history. Its nodes are not pooled with
+program-v1's, and no v1 node is used as its starting point. Result: no node beat v1's compression;
+both selected nodes matched the reference on the reserved 500.
+
+[program-v3/](program-v3/README.md) repeats v2 without the project's compression code and the
+prompt token ids, which v1 and v2 agents could use. Paused after one scored node; its evidence is
+not committed yet.
+
+[program-v4/](program-v4/README.md) asks a different question: make the policy fast, not small. Its
+score is the lower bound of the 95 % interval of the geometric mean of the per-task speedup over
+the untouched policy, zero unless the smoke gate passes, peak CUDA memory is not above the
+reference's and no per-task guard fails. The first launch was stopped because its score rewarded
+the timed tasks; it is archived in [program-v4/stopped/](program-v4/stopped/README.md) and the run
+restarted with every task timed. Running; no cycle is complete.
+
+## Closed studies kept outside the reset
+
+These are separate from the compression clean room. They are not used to select compression
+recipes.
+
+| Study | Question | Status | Folder |
 |---|---|---|---|
-| Quantization (A) | Does INT8/NF4 decoder quantization keep success? | Done. Q4 −37% memory, +0.8 pp; Q8 −23%, −0.2 pp (500 trials each) | [evaluation/](evaluation/README.md) |
-| Compression (B) | How far can post-training compression go, and what breaks first? | Done. 201 recipes; C1–C3 keep 93–98% success at 0.94–1.38 GB | [compression/](compression/README.md) |
 | SmolVLM backbone (S500) | Can SmolVLM2-500M replace Qwen with limited fine-tuning? | Negative. 2.2% after 10k steps | [evaluation/](evaluation/README.md) |
 | SmolVLM recovery | Do corrected inputs and wider adaptation recover S500? | Closed. 31/100 development vs B16 82/100 | [recovery/](recovery/README.md) |
-| Dream-RSI search | Can an automated search find better SmolVLM conditioning? | Closed (SmolVLM: 0/10 dev). Dream-RSI replay + Qwen Stage 2 (`s2-c2-t10-v25`: 85/100 dev, 904.8 MB) done | [dream-rsi/](dream-rsi/README.md), [confirmation/](confirmation/n0008-20261001/README.md) |
+| n0008 confirmation | Does 10k-step training of Dream-RSI's best SmolVLM adapter succeed on LIBERO? | Closed. 0/10 development | [confirmation/](confirmation/README.md) |
 | SmolVLA check | How does the complete pretrained SmolVLA policy do? | Quick check: 7/10, one trial per task | [smolvla/](smolvla/README.md) |
 
-Hardware for all local runs: [HARDWARE.md](HARDWARE.md).
+Hardware for local runs: [HARDWARE.md](HARDWARE.md).
 
-## Protocol shared by all rollout studies
+## Protocol
 
-- LIBERO-Spatial, ten tasks. Reserved trials use the 50 official initial states per task; development
-  trials use 10 other states per task, disjoint by hash ([initial_states.json](evaluation/initial_states.json)).
+The clean-room protocol is frozen in [program-v1/protocol.json](program-v1/protocol.json). Core
+points:
+
+- LIBERO-Spatial, ten tasks. Development uses 10 states per task; reserved uses the 50 official
+  states per task.
 - Fixed per-episode seeds, 280-step limit, seven-action chunks, four flow steps, BF16, batch size 1.
 - Success: Wilson 95% interval. Differences: task-stratified paired bootstrap, 10,000 resamples.
-- Latency: synchronized observation-to-action time, 20 warm-ups, 3 × 500 predictions, simulator excluded.
+- Reserved trials never guide selection. No phase is pooled with another.
+- Every run records code revision, checkpoint revision, recipe hash, environment, GPU, seeds and
+  exit status. Failed runs stay recorded.
+- The precision surface runs through `vla-compress-queue`; `vla-compress run` measures one arm and
+  phase.
 
 ## Evidence rules
 
-- Every run has a unique ID, checkpoint revision, code revision, configuration, hardware and
-  seeds. Failed and interrupted runs stay recorded and separate from task failures.
-- Keep weights, datasets, raw logs and runtime state outside Git (`outputs/`).
 - Write new results to a new path; do not overwrite another participant's records.
+- Keep weights, datasets, raw logs and runtime state outside Git (`outputs/`).
+- Export compact results with provenance before deleting runtime artifacts.
+- A number quoted in the report must trace to a committed record under `studies/`.

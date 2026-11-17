@@ -1,18 +1,19 @@
 # Final report
 
-IEEE two-column, ≤5 pages ([main.pdf](main.pdf)). Every figure and quoted number is generated
-from committed evidence under `studies/`.
+`main.tex` is the IEEE two-column report (at most 5 pages). Every number in it comes from
+`plots/`, which reads the committed records under `studies/` and writes the figures in `figures/`
+and `data/numbers.json`. Run state and open work: [HANDOFF.md](../HANDOFF.md).
 
 ```bash
-uv run --no-sync python -m report.plots   # figures/*.pdf and data/numbers.json
-cd report && latexmk -pdf main.tex
+uv run --no-sync vla-report-plots   # rebuild figures and data/numbers.json
+cd report && latexmk -pdf main.tex  # build main.pdf (not committed)
 ```
 
-| File | Role |
+| Path | Role |
 |---|---|
-| `main.tex`, `refs.bib` | Report source |
-| `plots/` | One module per figure plus `data.py` (evidence loading) and `style.py`; `__main__` writes every reported statistic to `data/numbers.json` |
-| `data/parameter_census.json` | Parameter counts by module, read from the checkpoint's safetensors header (cached so the build works without the checkpoint) |
-
-After changing evidence or `plots/`, compare `data/numbers.json` against the text of
-`main.tex` before rebuilding the PDF.
+| `main.tex`, `refs.bib` | Report source and bibliography |
+| `plots/` | Figure builders; each builder skips itself when its evidence is absent |
+| `figures/` | Generated figure PDFs |
+| `data/numbers.json` | Every quoted number, with its source path |
+| `data/parameter_census.json` | Parameter counts from the checkpoint header |
+| `legacy/` | Old report source; history only, not evidence |

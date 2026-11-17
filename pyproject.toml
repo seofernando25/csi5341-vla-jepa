@@ -29,12 +29,30 @@ report = [
   "scipy>=1.14,<2.0",
 ]
 
+[project.scripts]
+vla-eval = "evaluation.run:main"
+vla-parallel-rollout = "evaluation.parallel_rollout:main"
+vla-core-benchmark = "evaluation.core_benchmark:main"
+vla-launch-profile = "evaluation.launch_profile:main"
+vla-eval-analyze = "evaluation.analysis:main"
+vla-hardware = "evaluation.hardware:main"
+vla-sources = "evaluation.sources:main"
+vla-compress = "evaluation.compression.study:main"
+vla-compress-queue = "evaluation.compression.queue:main"
+vla-compress-analyze = "evaluation.compression.analysis:main"
+vla-compress-cka = "evaluation.compression.cka:main"
+vla-compress-failure = "evaluation.compression.failure:main"
+vla-rsi = "rsi.__main__:main"
+vla-report-plots = "report.plots.__main__:main"
+vla-export-nodes = "rsi.export_nodes:main"
+
 [tool.hatch.build.targets.wheel]
-packages = ["src/lerobot_policy_vla_jepa_smolvlm"]
+packages = ["evaluation", "rsi", "report"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = [".", "src"]
+pythonpath = ["."]
+markers = ["slow: GPU or slow tests requiring CUDA"]
 filterwarnings = [
   # Raised inside a third-party dependency at import time, not by project code.
   "ignore:`torch.jit.script_method` is deprecated:DeprecationWarning",
@@ -43,6 +61,9 @@ filterwarnings = [
 [tool.ruff]
 line-length = 100
 target-version = "py312"
+# Agent-written policies and their frozen reference copies under studies/ are evidence, identified
+# by the sha256 recorded in selection.json. Reformatting them would change the recorded artifact.
+extend-exclude = ["studies/program-v1/policies", "studies/program-v2/policies"]
 
 [tool.hatch.metadata]
 allow-direct-references = true

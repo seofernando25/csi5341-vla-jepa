@@ -1,25 +1,230 @@
-"""Dream-RSI offline dreaming selection engine and benchmark runner."""
+"""Dream-RSI offline dreaming selection: replay terms, policy selection and stability checks."""
 
 from __future__ import annotations
 
-import json
-import platform
-import time
-from datetime import UTC, datetime
-from pathlib import Path
+from collections import Counter
+from dataclasses import dataclass, field
 from typing import Any
 
-from rsi.api import GridPlanningContext, LLMDesignedMethod
-from rsi.objective import DEFAULT_BETA_GRID, DEFAULT_LAMBDA_PARALLEL, evaluate_policy_over_history
-from rsi.policies.initial import InitialPolicy
-from rsi.policies.optimal import OptimalPolicy
-from rsi.tree import (
-    DiscoveryTree,
-    from_attempts_jsonl,
-    from_compression_summary,
-    make_synthetic_tree,
-    partition_attempts_by_root_cycle,
+from rsi.api import LLMDesignedMethod
+from rsi.objective import DEFAULT_BETA_GRID, evaluate_policy_over_history
+from rsi.policies import (
+    EpsilonGreedyPolicy,
+    GreedySerialPolicy,
+    IncumbentWithExceptions,
+    InitialPolicy,
+    OptimalPolicy,
+    RandomPolicy,
+    RoundRobinPolicy,
+    ShallowFirstPolicy,
+    TwoStageGatePolicy,
 )
+from rsi.tree import DiscoveryTree
+
+LAMBDA_GRID: tuple[float, ...] = (0.0, 0.01, 0.05, 0.1, 0.2)
+PARALLELISM_GRID: tuple[int, ...] = (1, 2, 4, 8)
+
+
+@dataclass(frozen=True)
+class Candidate:
+    """One policy version: a policy class plus fixed configuration (beta is swept, not fixed)."""
+
+    name: str
+    cls: type[LLMDesignedMethod]
+    config: dict[str, Any] = field(default_factory=dict)
+
+
+INCUMBENT = Candidate("InitialPolicy", InitialPolicy)
+# Base pool. Per-round M=4 revisions from the policy-development agent (rsi/policy_dev/)
+# join the pool at selection time; the names below are the hand-written starting versions.
+CANDIDATE_POOL: tuple[Candidate, ...] = (
+    Candidate("OptimalPolicy", OptimalPolicy),
+    Candidate("GreedySerialPolicy", GreedySerialPolicy),
+    Candidate("RoundRobinPolicy", RoundRobinPolicy),
+    Candidate("EpsilonGreedyPolicy[eps=0.2]", EpsilonGreedyPolicy, {"epsilon": 0.2}),
+    Candidate("ShallowFirstPolicy", ShallowFirstPolicy),
+    Candidate("TwoStageGatePolicy", TwoStageGatePolicy),
+    Candidate("IncumbentWithExceptions", IncumbentWithExceptions),
+    Candidate("RandomPolicy[seed=0]", RandomPolicy, {"seed": 0}),
+    Candidate("RandomPolicy[seed=1]", RandomPolicy, {"seed": 1}),
+    Candidate("RandomPolicy[seed=2]", RandomPolicy, {"seed": 2}),
+)
+
+STABILITY_SEEDS: tuple[int, ...] = (0, 1, 2, 3, 4)
+
+
+def pool_for_seed(seed: int) -> list[Candidate]:
+    """Per-seed pool: deterministic candidates plus one seeded draw of each stochastic policy."""
+    pool = [c for c in (INCUMBENT, *CANDIDATE_POOL) if "RandomPolicy" not in c.name]
+    pool = [c for c in pool if "EpsilonGreedy" not in c.name]
+    pool.append(Candidate(f"RandomPolicy[seed={seed}]", RandomPolicy, {"seed": seed}))
+    pool.append(
+        Candidate(
+            f"EpsilonGreedyPolicy[eps=0.2,seed={seed}]",
+            EpsilonGreedyPolicy,
+            {"epsilon": 0.2, "seed": seed},
+        )
+    )
+    return pool
+
+
+# terms[policy][world_id] = (normalized hypervolume, parallelism penalty); V = hv - lambda * penalty.
+Terms = dict[str, dict[str, tuple[float, float]]]
+
+
+def replay_terms(
+    pool: list[Candidate],
+    worlds: list[DiscoveryTree],
+    max_parallelism: int,
+    beta_grid: tuple[float, ...] = DEFAULT_BETA_GRID,
+) -> Terms:
+    """Replay every candidate on every world once; both Eq. (1) terms are lambda-free."""
+    ids = [t.world_id for t in worlds]
+    if len(set(ids)) != len(ids):
+        dupes = sorted({i for i in ids if ids.count(i) > 1})
+        raise ValueError(f"duplicate world ids in replay: {dupes}")
+    terms: Terms = {}
+    for cand in pool:
+        ev = evaluate_policy_over_history(
+            policy_cls=cand.cls,
+            trees=worlds,
+            beta_grid=beta_grid,
+            lambda_parallel=0.0,
+            max_parallelism=max_parallelism,
+            extra_config=cand.config,
+        )
+        terms[cand.name] = {
+            w["world_id"]: (w["normalized_hypervolume"], w["parallel_penalty"])
+            for w in ev["worlds"]
+        }
+    return terms
+
+
+def mean_terms(terms: Terms, policy: str, world_ids: list[str]) -> tuple[float, float]:
+    """Mean (hypervolume, penalty) of one policy over the given worlds."""
+    n = float(len(world_ids))
+    return (
+        sum(terms[policy][w][0] for w in world_ids) / n,
+        sum(terms[policy][w][1] for w in world_ids) / n,
+    )
+
+
+def replay_score(terms: Terms, policy: str, world_ids: list[str], lam: float) -> float:
+    hv, penalty = mean_terms(terms, policy, world_ids)
+    return hv - lam * penalty
+
+
+def select_from_terms(terms: Terms, world_ids: list[str], lam: float) -> str:
+    """argmax_m V^m over the given worlds; the incumbent is first and wins ties."""
+    names = list(terms)
+    return max(
+        names, key=lambda name: (replay_score(terms, name, world_ids, lam), -names.index(name))
+    )
+
+
+def leave_one_world_out(terms: Terms, world_ids: list[str], lam: float) -> dict[str, Any]:
+    """Select on all worlds but one and score the selection on the held-out world."""
+    if len(world_ids) < 2:
+        raise ValueError("leave-one-world-out needs at least two worlds")
+    incumbent = next(iter(terms))
+    folds: list[dict[str, Any]] = []
+    for held in world_ids:
+        selected = select_from_terms(terms, [w for w in world_ids if w != held], lam)
+        per_policy = {name: replay_score(terms, name, [held], lam) for name in terms}
+        folds.append(
+            {
+                "held_out_world": held,
+                "selected_policy": selected,
+                "selected_reward": per_policy[selected],
+                "incumbent_reward": per_policy[incumbent],
+                "best_policy_on_held_out": max(per_policy, key=per_policy.get),
+                "best_reward_on_held_out": max(per_policy.values()),
+                "held_out_reward_by_policy": per_policy,
+            }
+        )
+    n = float(len(folds))
+    return {
+        "folds": folds,
+        "mean_selected_reward": sum(f["selected_reward"] for f in folds) / n,
+        "mean_incumbent_reward": sum(f["incumbent_reward"] for f in folds) / n,
+        "mean_held_out_reward_by_policy": {
+            name: sum(f["held_out_reward_by_policy"][name] for f in folds) / n for name in terms
+        },
+        "folds_selected_beats_incumbent": sum(
+            f["selected_reward"] > f["incumbent_reward"] for f in folds
+        ),
+        "folds_selected_below_incumbent": sum(
+            f["selected_reward"] < f["incumbent_reward"] for f in folds
+        ),
+    }
+
+
+def sensitivity_grid(
+    terms_by_w: dict[int, Terms],
+    world_ids: list[str],
+    lambda_grid: tuple[float, ...] = LAMBDA_GRID,
+) -> list[dict[str, Any]]:
+    """In-sample and leave-one-world-out selection for every (lambda, W) cell."""
+    cells: list[dict[str, Any]] = []
+    for w, terms in terms_by_w.items():
+        for lam in lambda_grid:
+            selected = select_from_terms(terms, world_ids, lam)
+            hv, penalty = mean_terms(terms, selected, world_ids)
+            cell: dict[str, Any] = {
+                "lambda": lam,
+                "W": w,
+                "selected_policy": selected,
+                "selected_hypervolume": hv,
+                "selected_parallel_penalty": penalty,
+                "selected_reward": hv - lam * penalty,
+                "incumbent_reward": replay_score(terms, next(iter(terms)), world_ids, lam),
+            }
+            if len(world_ids) >= 2:
+                lowo = leave_one_world_out(terms, world_ids, lam)
+                cell["held_out_selected_policies"] = [f["selected_policy"] for f in lowo["folds"]]
+                cell["held_out_mean_selected_reward"] = lowo["mean_selected_reward"]
+                cell["held_out_mean_incumbent_reward"] = lowo["mean_incumbent_reward"]
+            cells.append(cell)
+    return cells
+
+
+def selection_stability(
+    terms_by_seed_w: dict[int, dict[int, Terms]],
+    world_ids: list[str],
+    lambda_grid: tuple[float, ...] = LAMBDA_GRID,
+) -> dict[str, Any]:
+    """Winner per seed for every (lambda, W) cell; unanimity is stability evidence.
+
+    `terms_by_seed_w[seed][W]` holds replay terms over the same world universe with
+    the seed's stochastic draws. Returns per-cell winners plus suite summaries:
+    unanimous-cell fraction and the distinct-winner set.
+    """
+    seeds = sorted(terms_by_seed_w)
+    cells: list[dict[str, Any]] = []
+    for w in sorted(terms_by_seed_w[seeds[0]]):
+        for lam in lambda_grid:
+            winners = {
+                str(s): select_from_terms(terms_by_seed_w[s][w], world_ids, lam) for s in seeds
+            }
+            counts = Counter(winners.values())
+            incumbent = next(iter(terms_by_seed_w[seeds[0]][w]))
+            modal = min(counts, key=lambda name: (-counts[name], name != incumbent, name))
+            cells.append(
+                {
+                    "lambda": lam,
+                    "W": w,
+                    "winners_by_seed": winners,
+                    "modal_winner": modal,
+                    "unanimous": len(set(winners.values())) == 1,
+                    "distinct_winners": sorted(set(winners.values())),
+                }
+            )
+    n = float(len(cells))
+    return {
+        "cells": cells,
+        "unanimous_fraction": sum(c["unanimous"] for c in cells) / n,
+        "distinct_winners": sorted({w for c in cells for w in c["distinct_winners"]}),
+    }
 
 
 def recommend_next_beta(
@@ -47,184 +252,3 @@ def recommend_next_beta(
         if current_beta >= 0.7:
             return round(max(0.0, current_beta - 0.15), 2)
     return round(max(0.0, min(1.0, current_beta)), 2)
-
-
-class DreamEngine:
-    """Offline dreaming policy evaluation and monotonic selection (Algorithm 1)."""
-
-    def __init__(
-        self,
-        beta_grid: tuple[float, ...] = DEFAULT_BETA_GRID,
-        lambda_parallel: float = DEFAULT_LAMBDA_PARALLEL,
-        max_parallelism: int = 4,
-    ) -> None:
-        self.beta_grid = beta_grid
-        self.lambda_parallel = lambda_parallel
-        self.max_parallelism = max_parallelism
-
-    def select_policy(
-        self,
-        incumbent: type[LLMDesignedMethod],
-        candidates: list[type[LLMDesignedMethod]],
-        history: list[DiscoveryTree],
-    ) -> dict[str, Any]:
-        """Evaluate incumbent + candidates on H_t and return argmax V^m."""
-        pool = [incumbent, *[c for c in candidates if c is not incumbent]]
-        evaluations = [
-            evaluate_policy_over_history(
-                policy_cls=cls,
-                trees=history,
-                beta_grid=self.beta_grid,
-                lambda_parallel=self.lambda_parallel,
-                max_parallelism=self.max_parallelism,
-            )
-            for cls in pool
-        ]
-        best_idx = max(range(len(evaluations)), key=lambda i: evaluations[i]["pareto"]["reward"])
-        return {
-            "selected_policy": evaluations[best_idx]["policy"],
-            "selected_class": pool[best_idx],
-            "selected_reward": evaluations[best_idx]["pareto"]["reward"],
-            "incumbent_reward": evaluations[0]["pareto"]["reward"],
-            "evaluations": evaluations,
-        }
-
-
-def build_synthetic_suite() -> list[DiscoveryTree]:
-    """Four controlled discovery worlds testing width, depth, and failure recovery."""
-    return [
-        make_synthetic_tree(
-            "synth-recovery-depth",
-            branches=[
-                [(0.12, "ok"), (0.20, "implementation_failure"), (0.45, "ok"), (0.52, "ok")],
-                [(0.18, "ok"), (0.14, "ok"), (0.10, "ok")],
-                [(0.05, "runtime_failure"), (0.04, "runtime_failure"), (0.02, "interrupted")],
-                [(0.22, "ok"), (0.25, "ok"), (0.23, "ok")],
-            ],
-            baseline_score=0.0,
-        ),
-        make_synthetic_tree(
-            "synth-wide-needle",
-            branches=[
-                [(0.05, "ok"), (0.04, "ok")],
-                [(0.08, "ok"), (0.07, "ok")],
-                [(0.10, "ok"), (0.09, "ok")],
-                [(0.35, "ok"), (0.60, "ok"), (0.75, "ok")],
-                [(0.12, "ok"), (0.11, "ok")],
-                [(0.02, "interrupted")],
-            ],
-            baseline_score=0.0,
-        ),
-        make_synthetic_tree(
-            "synth-late-bloomer",
-            branches=[
-                [(0.30, "ok"), (0.31, "ok"), (0.29, "ok")],
-                [(0.15, "ok"), (0.28, "ok"), (0.42, "ok"), (0.68, "ok")],
-                [(0.20, "ok"), (0.19, "implementation_failure"), (0.18, "ok")],
-                [(0.05, "ok"), (0.04, "ok")],
-            ],
-            baseline_score=0.0,
-        ),
-        make_synthetic_tree(
-            "synth-multi-failure",
-            branches=[
-                [(0.10, "implementation_failure"), (0.38, "ok"), (0.50, "ok")],
-                [(0.25, "ok"), (0.24, "ok"), (0.20, "ok")],
-                [(0.18, "runtime_failure"), (0.19, "runtime_failure"), (0.15, "ok")],
-                [(0.32, "ok"), (0.36, "ok")],
-            ],
-            baseline_score=0.0,
-        ),
-    ]
-
-
-def run_benchmark(
-    attempts_path: str | Path = "studies/dream-rsi/attempts.jsonl",
-    compression_summary_path: str | Path = "studies/compression/summary.csv",
-    output_path: str | Path | None = "studies/dream-rsi/dream_benchmark.json",
-    parallelism_levels: tuple[int, ...] = (1, 2, 4),
-) -> dict[str, Any]:
-    """Run Dream-RSI integration benchmark on historical and synthetic worlds."""
-    t0 = time.perf_counter()
-    full_tree = from_attempts_jsonl(attempts_path)
-    cycle_trees = partition_attempts_by_root_cycle(attempts_path)
-    synth_trees = build_synthetic_suite()
-
-    suites: dict[str, list[DiscoveryTree]] = {
-        "smolvlm_full": [full_tree],
-        "smolvlm_cycles": cycle_trees,
-        "synthetic_suite": synth_trees,
-    }
-    comp_path = Path(compression_summary_path)
-    if comp_path.exists():
-        qwen_smoke, qwen_dev = from_compression_summary(comp_path)
-        suites["qwen_compression"] = [qwen_smoke, qwen_dev]
-
-    results: dict[str, Any] = {}
-    for suite_name, trees in suites.items():
-        suite_res: dict[str, Any] = {}
-        for w in parallelism_levels:
-            engine = DreamEngine(max_parallelism=w)
-            sel = engine.select_policy(InitialPolicy, [OptimalPolicy], trees)
-            init_eval, opt_eval = sel["evaluations"][0], sel["evaluations"][1]
-            suite_res[f"W={w}"] = {
-                "selected_policy": sel["selected_policy"],
-                "initial": init_eval,
-                "optimal": opt_eval,
-                "delta_reward": (opt_eval["pareto"]["reward"] - init_eval["pareto"]["reward"]),
-                "delta_auc": opt_eval["pareto"]["auc"] - init_eval["pareto"]["auc"],
-                "delta_penalty": (
-                    opt_eval["pareto"]["parallel_penalty"] - init_eval["pareto"]["parallel_penalty"]
-                ),
-            }
-        results[suite_name] = suite_res
-
-    # Verify GridPlan & cross-cycle beta rule
-    opt_policy = OptimalPolicy({"beta": 0.6})
-    grid_plan = opt_policy.plan_grid(
-        GridPlanningContext(
-            iteration=3,
-            max_parallelism=4,
-            recent_live_manifests=[
-                {"iteration": 1, "best_score": -0.3307},
-                {"iteration": 2, "best_score": -0.3190},
-            ],
-            recent_beta_sweeps=[results["smolvlm_cycles"]["W=4"]["optimal"]],
-        )
-    )
-    next_beta = recommend_next_beta(
-        0.6,
-        [{"best_score": -0.3307}, {"best_score": -0.3190}],
-        [results["smolvlm_cycles"]["W=4"]["optimal"]],
-    )
-
-    elapsed_ms = (time.perf_counter() - t0) * 1000.0
-    payload = {
-        "protocol": "dream-rsi-arxiv-2609.14858v2",
-        "timestamp_utc": datetime.now(UTC).isoformat(),
-        "host": {
-            "python": platform.python_version(),
-            "machine": platform.machine(),
-        },
-        "attempts_source": str(attempts_path),
-        "attempts_count": full_tree.num_nonroot,
-        "beta_grid": list(DEFAULT_BETA_GRID),
-        "lambda_parallel": DEFAULT_LAMBDA_PARALLEL,
-        "elapsed_ms": round(elapsed_ms, 2),
-        "grid_plan_example": {
-            "max_branches": grid_plan.max_branches,
-            "max_attempts_per_branch": grid_plan.max_attempts_per_branch,
-            "max_parallelism": grid_plan.max_parallelism,
-            "rounds_cap": grid_plan.rounds_cap,
-            "rationale": grid_plan.rationale,
-            "recommended_next_beta": next_beta,
-        },
-        "suites": results,
-    }
-
-    if output_path is not None:
-        out = Path(output_path)
-        out.parent.mkdir(parents=True, exist_ok=True)
-        out.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n")
-
-    return payload

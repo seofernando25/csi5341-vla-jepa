@@ -1,0 +1,122 @@
+{
+  "protocol": "program-v1-cleanroom",
+  "frozen_at": "2026-11-15",
+  "status": "frozen",
+  "checkpoint": "lerobot/VLA-JEPA-LIBERO",
+  "checkpoint_revision": "735d9f692981e286ade093b5046627eda876e5d0",
+  "suite": "libero_spatial",
+  "task_ids": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9],
+  "seed": 1000,
+  "final_seed_offset": 10000,
+  "development_states_per_task": 10,
+  "reserved_states_per_task": 50,
+  "max_steps": 280,
+  "action_chunk": 7,
+  "flow_steps": 4,
+  "dtype": "bfloat16",
+  "batch_size": 1,
+  "phases": {
+    "screen": {"trials": 80, "simulator": false},
+    "smoke": {"trials": 10, "simulator": true},
+    "development": {"trials": 100, "simulator": true},
+    "reserved": {"trials": 500, "simulator": true}
+  },
+  "gates": {
+    "smoke_min_successes": 8,
+    "development_min_successes": 77,
+    "final_noninferiority_pp": 5.0
+  },
+  "statistics": {
+    "interval": "wilson95",
+    "paired": "task-stratified bootstrap 10000 resamples",
+    "multiplicity": "pre-register primary comparisons; report all others as exploratory"
+  },
+  "reserved_lock": true,
+  "revisions": [
+    {
+      "at": "2026-11-15",
+      "field": "dream_rsi.agent",
+      "from": "claude / haiku / low",
+      "to": "pi / opencode-go/deepseek-v4.1-flash / max",
+      "reason": "Claude Code hit its usage limit; DeepSeek V4.1 Flash at max thinking is the available agent. No run had been launched."
+    },
+    {
+      "at": "2026-11-15",
+      "field": "dream_rsi.agent",
+      "from": "pi / opencode-go/deepseek-v4.1-flash / max",
+      "to": "pi / mistral/deepseek-v4-1-flash-1017 / max",
+      "reason": "Use the Mistral connector's DeepSeek key instead of opencode-go. The opencode-go run was stopped before any node completed. The earlier 4-node scratch pilot was a harness check only: it is not evidence, and no result from either run was selected."
+    },
+    {
+      "at": "2026-11-15",
+      "field": "dream_rsi.evaluator+prompts",
+      "reason": "Pre-launch audit: workspace files over 1 MiB now count as memory; prompts state the enforced contract; replay beta grid and lambda_parallel recorded. No evidence run had been launched."
+    },
+    {
+      "at": "2026-11-15",
+      "field": "dream_rsi.policy_timeout_s",
+      "from": "240 (CLI default, tuned for Haiku)",
+      "to": "1200",
+      "reason": "Calibration cleanroom-v1 on synthetic worlds: all three DeepSeek max-thinking policy-development steps timed out at 300 s. Passed as --policy-timeout. No evidence run had been launched."
+    },
+    {
+      "at": "2026-11-15",
+      "field": "dream_rsi.grid_plan",
+      "from": "the protocol grid values are the plan; plan_grid is never called",
+      "to": "the selected policy's plan_grid decides the next cycle's grid; the protocol grid values (max_parallelism, rounds_cap) and the run arguments (probe budget, GPU slots) are caps, and the protocol grid is the pre-registered fallback",
+      "reason": "Paper Appendix D.2: plan_grid sizes the next rollout from prior manifests and beta sweeps. Cycles iter_000..iter_002 ran with the static plan; this revision applies from the next live cycle."
+    },
+    {
+      "at": "2026-11-15",
+      "field": "dream_rsi.evaluator.memory_rule+prompt",
+      "from": "max(tensor walk of the returned policy and workspace modules, live CUDA bytes), measured after compress and before the first forward pass",
+      "to": "max(tensor walk, every tensor/array/buffer payload the solution kept alive anywhere in the process, live CUDA bytes, peak CUDA bytes during the episodes), measured after compress and again after inference; the discovery prompt again states that hiding or deferring memory fails the node",
+      "reason": "Cycle 3 found the hole: nodes iter_002-b1-a3, iter_002-b2-a1 and iter_002-b2-a2 scored 1.0 with 0 resident bytes by parking every weight on the CPU in a list attached to the torch module, leaving zero-element CUDA placeholders, and restoring the full bf16 weights on the first inference call. The walk covered only the returned policy and workspace modules, and measurement ran before the first forward pass. Evidence, audit and re-measurement: studies/program-v1/exploit/. No node score was selected on the old rule after this revision."
+    },
+    {
+      "at": "2026-11-15",
+      "field": "dream_rsi.policy_dev_tools + policy_dev environment/prompt",
+      "from": "read,write,edit; no shell, no GPU, five rsi/ files at /tmp/rsi_lib; 240 s CLI default",
+      "to": "read,write,edit,bash; repo source read-only at /tmp/repo without rsi/synth.py, GPU visible, network, writable /tmp/pkgs on PYTHONPATH, runnable replay.py in the workspace; 1200 s default; one repair attempt also after a not-better step; a timed-out step is recorded as timeout",
+      "reason": "Owner decision 2026-11-15: the policy-development agent is trusted like a discovery agent and must be able to run and measure its own replay before answering. The paper fixes the agent's inputs and output, not its tools. The harness still replays, audits and selects; the agent's own numbers are never used. Cycles iter_000..iter_002 ran under the old read/write/edit rule, so their policy steps had no shell, GPU or replay."
+    },
+    {
+      "at": "2026-11-15",
+      "field": "dream_rsi.policy_step_timeout",
+      "from": "a step that exceeds --policy-timeout is recorded as timeout and its workspace is discarded",
+      "to": "the step is anytime: the prompt asks for a valid method.py early and in-place improvement after that, and on timeout the harness audits and replays the file as it stands, recording timeout_salvaged. It is accepted only if it passes the audit and strictly beats the incumbent, like any other step; a missing or unusable file leaves status timeout. Cost and transcript are kept.",
+      "reason": "Two synthetic calibrations (600 s and 1200 s, m=2, 8 worlds) timed out with the agent still building its own search harness: no step answered, so the cycle had no policy to select. Discarding the file wasted a paid step; scoring it costs one replay. No evidence cycle has run under the new rule."
+    }
+  ],
+  "dream_rsi": {
+    "grid_plan": {
+      "max_branches": 4,
+      "max_attempts_per_branch": 3,
+      "max_parallelism": 2,
+      "rounds_cap": 6,
+      "rationale": "Pre-registered factorial grid; static for the clean run. Not a paper claim."
+    },
+    "beta_grid": [0.0, 0.25, 0.5, 0.75, 1.0],
+    "lambda_parallel": 0.05,
+    "gate_retry": false,
+    "sequential_gate": false,
+    "policy": "paper-faithful replay policy; generated policy code must be recorded by hash",
+    "reserved_trials_in_selection": false,
+    "agent": {
+      "backend": "pi",
+      "model": "mistral/deepseek-v4-1-flash-1017",
+      "effort": "max"
+    },
+    "discovery_tools": "read,write,edit,bash",
+    "policy_dev_tools": "read,write,edit,bash",
+    "agent_timeout_s": 1800,
+    "eval_timeout_s": 1800,
+    "policy_timeout_s": 1200,
+    "gpu_slots": 2
+  },
+  "old_evidence": {
+    "status": "deleted from working tree",
+    "git_tag": "pre-cleanroom-20261115",
+    "reuse": "forbidden"
+  }
+}

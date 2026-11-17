@@ -11,7 +11,6 @@ from rsi.api import (
     LLMDesignedMethod,
     Observation,
     SimResult,
-    _budget_done,
     _record_curve,
     branch_failed_hard,
     branch_promising,
@@ -19,7 +18,7 @@ from rsi.api import (
     probe_improved_vs_parent,
 )
 
-REPAIRABLE_FAIL_CLASSES = {"implementation_failure", "runtime_failure", "compile_other"}
+REPAIRABLE_FAIL_CLASSES = frozenset({"implementation_failure", "runtime_failure", "compile_other"})
 
 
 @dataclass(frozen=True)
@@ -243,16 +242,16 @@ class OptimalPolicy(LLMDesignedMethod):
         return batch
 
     def solve(self, question: Any, budget: int | None = None) -> SimResult:
-        question.reset()
         res = SimResult()
         closed: set[int] = set()
         sched = self._schedule(self.beta)
         best_seen = question.baseline_score
         stagnant_rounds = 0
+        spent = 0
 
-        while not _budget_done(question, budget):
+        while not (budget is not None and spent >= budget) and question.legal_actions():
             prefix = question.observed()
-            budget_left = None if budget is None else max(0, budget - question.budget_spent)
+            budget_left = None if budget is None else max(0, budget - spent)
             batch = self._select_batch(
                 prefix=prefix,
                 question=question,
@@ -264,6 +263,7 @@ class OptimalPolicy(LLMDesignedMethod):
             if not batch:
                 break
             revealed = question.probe_batch(batch, on_reveal=lambda _: _record_curve(res, question))
+            spent += len(revealed)
             ok_scores = [o.score for o in revealed if o.fail_class == "ok" and o.score is not None]
             if ok_scores and max(ok_scores) > best_seen:
                 best_seen = max(ok_scores)
@@ -279,23 +279,45 @@ class OptimalPolicy(LLMDesignedMethod):
         return finalize_result(question, res)
 
     def plan_grid(self, context: GridPlanningContext) -> GridPlan:
-        """Deterministic cross-cycle grid planner based on prior manifests and sweeps."""
-        base_branches = 6
-        base_depth = 4
-        if context.recent_live_manifests:
-            last = context.recent_live_manifests[-1]
-            if last.get("plateaued", False):
-                base_branches += 2
-            if last.get("deepest_improvement", 0) >= 3:
-                base_depth += 1
-        w = max(1, context.max_parallelism)
-        rounds_cap = max(4, (base_branches * base_depth + w - 1) // w)
+        """Size the next grid from the manifests of the cycles already run (Appendix D.2).
+
+        Start from the pre-registered plan (`context.fallback_plan`) and return it unchanged
+        when no cycle has run, so cycle 1 behaves as before. Over the last three manifests, a
+        cycle whose refinement (a non-root node) passed the gate says depth paid; a cycle whose
+        best score did not beat the previous best (`plateaued`) says breadth stalled. More paying
+        cycles than plateaus moves one slot from breadth to depth; more plateaus than paying
+        cycles moves one slot from depth to breadth. The harness clamps the result to the
+        protocol caps.
+        """
+        base = context.fallback_plan
+        manifests = context.recent_live_manifests[-3:]
+        if not manifests:
+            return base
+        paying = 0
+        plateaued = 0
+        for manifest in manifests:
+            nodes = manifest.get("nodes") or ()
+            if any(
+                node.get("parent_id") != "root"
+                and node.get("fail_class") == "ok"
+                and float(node.get("score") or 0.0) > 0.0
+                for node in nodes
+            ):
+                paying += 1
+            if manifest.get("plateaued") is True:
+                plateaued += 1
+        breadth = base.max_branches
+        depth = base.max_attempts_per_branch
+        if paying > plateaued:
+            breadth, depth = breadth - 1, depth + 1
+        elif plateaued > paying:
+            breadth, depth = breadth + 1, depth - 1
         return GridPlan(
-            max_branches=base_branches,
-            max_attempts_per_branch=base_depth,
-            max_parallelism=w,
-            rounds_cap=rounds_cap,
+            max_branches=max(1, breadth),
+            max_attempts_per_branch=max(0, depth),
+            max_parallelism=max(1, min(context.max_parallelism, base.max_parallelism)),
+            rounds_cap=base.rounds_cap,
             rationale=(
-                f"Iter {context.iteration}: branches={base_branches}, depth={base_depth}, W={w}."
+                f"prior manifests: {paying} with a passing refinement, {plateaued} plateaued"
             ),
         )

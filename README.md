@@ -1,40 +1,39 @@
-# How Small Can VLA-JEPA Get?
+<img src="docs/assets/banner.png" alt="csi5341-vla-jepa: Post-training compression of VLA-JEPA on LIBERO" width="100%">
+
+<p align="center"><i>How small can VLA-JEPA get? Post-training compression of a robot policy, measured on LIBERO.</i></p>
+
+<p align="center">
+  <a href="https://github.com/seofernando25/csi5341-vla-jepa/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/seofernando25/csi5341-vla-jepa/actions/workflows/ci.yml/badge.svg?branch=main"/></a>
+</p>
+
+<p align="center">
+  <a href="#status"><b>Status</b></a> ·
+  <a href="report/"><b>Report</b></a> ·
+  <a href="studies/README.md"><b>Evidence</b></a> ·
+  <a href="docs/COMMANDS.md"><b>Commands</b></a> ·
+  <a href="web/presentation/README.md"><b>Presentation</b></a>
+</p>
+
+---
 
 CSI 5341 course project by Noah Sprenger and Fernando Nogueira. We compress the released
 [VLA-JEPA](https://arxiv.org/abs/2602.10098) LIBERO policy after training and measure what
 it costs in task success, latency and GPU memory.
 
-**[Final report (PDF)](report/main.pdf)** · [Report source](report/) · [Studies and evidence](studies/README.md) · [Paper presentation](web/presentation/README.md)
+**[Report source](report/)** · [Studies and evidence](studies/README.md) · [Paper presentation](web/presentation/README.md)
 
-## Results
+## Status
 
-LIBERO-Spatial, 500 reserved trials per configuration, one RTX 3090, batch size 1. Changes are
-paired against B16 on identical initial states and seeds.
+Clean-room reset, 2026-11-15. The pre-cleanroom compression and Dream-RSI evidence was deleted from
+the working tree and remains in Git history at tag `pre-cleanroom-20261115`. It is not reused,
+pooled or cited, and the report quotes none of it.
 
-| Configuration | Success | Δ vs B16, pp [95% CI] | Peak memory | Median latency |
-|---|---:|---:|---:|---:|
-| B16: released BF16 policy | 95.0% | — | 5.61 GB | 79 ms |
-| Q8: LLM.int8 language decoder | 94.8% | −0.2 [−1.2, +0.8] | 4.30 GB (−23%) | 157 ms |
-| Q4: NF4 language decoder | 95.8% | +0.8 [−0.6, +2.2] | 3.54 GB (−37%) | 94 ms |
-| C1: NF4 everywhere + MLP channel pruning¹ | 93.4% | −1.6 [−3.2, 0.0] | 0.94 GB (−83%) | 135 ms |
-| C2: NF4 language, 2-bit HQQ vision/action¹ | 98.0% | +3.0 [+1.2, +5.0] | 1.07 GB (−81%) | 144 ms |
-| C3: C2 with full vocabulary | 96.8% | +1.8 [−0.2, +3.8] | 1.38 GB (−75%) | 143 ms |
-| C4: NF4 everywhere, full vocabulary, 1 flow step, CUDA-graph engine² | 98.0% | +3.0 [+1.4, +4.8] | 1.51 GB (−73%) | 32 ms |
-| S500: SmolVLM2-500M backbone, fine-tuned | 2.2% | −92.8 | 3.30 GB (−41%) | 1270 ms |
-
-¹ Task-specific: embedding table restricted to the 53 token IDs of the LIBERO-Spatial test prompts; C1's
-channel pruning is calibrated on development observations of the same tasks. Not used for conclusions.
-² No pruning, no calibration data, INT8 embedding table. Peak is allocated memory (2.71 GB reserved).
-
-- NF4 decoder quantization meets the proposal target (≥25% less memory, ≤5 points lost). LLM.int8
-  misses it: 25.1% is its theoretical ceiling.
-- The language decoder limits compression. Vision and action weights tolerate 2-bit quantization.
-- Under the stock execution path every compressed policy is slower at batch size 1: it is launch-bound.
-  A CUDA-graph engine (`evaluation/fastpath.py`) makes B16 itself 28.5 ms (474/500, success-neutral);
-  C4 then runs at 31.6 ms in 1.51 GB.
-- Offline action change on fixed frames screens out bad recipes (Spearman ρ = −0.67 over 163)
-  but cannot rank near-lossless ones.
-- Replacing Qwen with SmolVLM2-500M failed within our training budget.
+The new evidence base is [studies/program-v1/](studies/program-v1/README.md): a frozen protocol, a
+pre-registered precision surface of 13 arms with its development measurements, and the Dream-RSI
+search cycles. The reserved 500-trial runs of the v1 selection are complete. Later Dream-RSI
+searches (size under open protocol, size without hints, latency) are in
+[studies/README.md](studies/README.md). The program (decided arms, gates, stop rules) is
+[docs/COMPRESSION_PROGRAM.md](docs/COMPRESSION_PROGRAM.md); run state is in `HANDOFF.md`.
 
 ## Layout
 
@@ -42,10 +41,11 @@ channel pruning is calibrated on development observations of the same tasks. Not
 |---|---|
 | `report/` | Final IEEE report: `main.tex`, `plots/` (all figures from committed evidence), `data/numbers.json` |
 | `studies/` | Compact evidence for every experiment: run records, per-episode CSVs, milestones |
-| `evaluation/` | Rollouts, timing, S500 training, analysis; compression recipes and transforms in `evaluation/compression/` |
-| `src/lerobot_policy_vla_jepa_smolvlm/` | LeRobot plugin for the SmolVLM2 backbone (S500) |
-| `web/presentation/` | Paper presentation (October milestone) |
-| `tests/` | Unit tests for statistics, compression transforms and the plugin |
+| `evaluation/` | Rollouts, timing, analysis; compression recipes and transforms in `evaluation/compression/` |
+| `rsi/` | Dream-RSI search over compression solutions: discovery agents, fixed evaluator, replay, policy development |
+| `docs/COMMANDS.md` | One canonical command per task |
+| `web/presentation/` | Paper presentation (October milestone; not yet updated to the final results) |
+| `tests/` | Unit tests for statistics, compression transforms and the search |
 
 ## Setup
 
@@ -53,8 +53,8 @@ Linux with an NVIDIA GPU for rollouts and timing; any machine for tests and the 
 
 ```bash
 CMAKE_POLICY_VERSION_MINIMUM=3.5 uv sync --extra dev --extra eval --extra report
-uv run --no-sync pytest
-uv run --no-sync python -m report.plots     # rebuild figures and numbers.json
+uv run --no-sync pytest -q -m "not slow"
+uv run --no-sync vla-report-plots           # skips figures whose evidence is absent
 cd report && latexmk -pdf main.tex           # rebuild the PDF
 ```
 

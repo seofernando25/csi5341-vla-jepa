@@ -1,131 +1,159 @@
-"""Reserved-trial trade-offs and per-task success (Figures 3 and 5)."""
+"""Execution ladder: peak memory and latency by plan id (Figure 3).
 
-import matplotlib as mpl
+Timing only. The one-step B16 arm is a control whose success is not measured; the report must
+not read it as a success arm.
+"""
+
 import matplotlib.pyplot as plt
-import numpy as np
 
-from report.plots.style import COL, COLORS, FULL, INK, MUTED, OUT
+from report.plots.style import COLORS, FULL, INK, MUTED, OUT, panel_label, tint
+
+# (plan id, label, palette key)
+LADDER = [
+    ("B16", "Original, 4 flow steps", "B16"),
+    ("precision-lang-int8", "INT8 decoder", "Q8"),
+    ("precision-lang-nf4", "NF4 decoder", "Q4"),
+    ("ladder-b16-graph-4step", "Original + graph, 4 steps", "B16"),
+    ("ladder-nf4-graph-4step", "NF4 + graph, 4 steps", "Q4"),
+    ("ladder-b16-graph-1step", "Original + graph, 1 step", "B16"),
+    ("ladder-nf4-graph-1step-dense", "NF4 unpacked + graph, 1 step", "other"),
+    ("ladder-nf4-graph-1step-packed", "NF4 packed + graph, 1 step", "C2"),
+]
 
 
-def fig_tradeoff(n: dict) -> None:
-    rows = n["rows"]
-    keys = ["B16", "Q8", "Q4", "C3", "C2", "C1", "C4"]
-    fig, (a, b) = plt.subplots(1, 2, figsize=(FULL, 2.25), gridspec_kw={"wspace": 0.28})
-    base = rows["B16"]
-    xmax = 0.75 * base["peak_allocated_gb"]
-    a.axvspan(0, xmax, ymin=0, ymax=1, color="#ecfdf5", zorder=0, lw=0)
-    a.axhline(base["success_pct"] - 5, color=MUTED, lw=0.7, ls=(0, (3, 2)))
-    a.axvline(xmax, color=MUTED, lw=0.7, ls=(0, (3, 2)))
-    a.text(
-        xmax - 0.08,
-        89.4,
-        "target: ≥25% less memory,\n≤5 pp success loss",
-        ha="right",
-        va="bottom",
-        fontsize=6.3,
-        color="#047857",
+def fig_ladder(n: dict) -> dict | None:
+    """Peak memory and latency per ladder rung; None until every rung has a benchmark cell."""
+    rows, ladder = n["rows"], n["latency_ladder"]
+    missing = [key for key, _, _ in LADDER if key not in ladder or key not in rows]
+    if missing:
+        return None
+
+    fig, axes = plt.subplots(
+        1,
+        2,
+        figsize=(FULL, 2.15),
+        gridspec_kw={"wspace": 0.10, "width_ratios": [1.0, 1.0]},
     )
-    for k in keys:
-        r = rows[k]
-        lo, hi = r["wilson_pct"]
-        a.errorbar(
-            r["peak_allocated_gb"],
-            r["success_pct"],
-            yerr=[[r["success_pct"] - lo], [hi - r["success_pct"]]],
-            fmt="o",
-            ms=5,
-            color=COLORS[k],
-            ecolor=COLORS[k],
-            elinewidth=0.9,
-            capsize=1.8,
+    fig.subplots_adjust(left=0.25, right=0.985, top=0.82, bottom=0.19)
+    memory, latency = axes
+    labels = [label for _, label, _ in LADDER]
+    positions = range(len(LADDER))
+    halo = {"facecolor": "white", "alpha": 0.90, "edgecolor": "none", "pad": 0.6}
+
+    ceiling = n.get("memory_ceiling") or {}
+    b16_peak = rows["B16"]["benchmark_peak_allocated_gb"]
+    target = 0.75 * b16_peak
+    for ax in axes:
+        ax.axvline(target, color=MUTED, lw=0.75, ls=(0, (3, 2)), zorder=1)
+        if "NF4" in ceiling:
+            ax.axvline(
+                b16_peak - ceiling["NF4"]["saved_gb"],
+                color=COLORS["Q4"],
+                lw=0.75,
+                ls=(0, (2, 2)),
+                alpha=0.85,
+                zorder=1,
+            )
+
+    for index, (key, _, palette) in enumerate(LADDER):
+        value = rows[key]["benchmark_peak_allocated_gb"]
+        memory.barh(index, value, height=0.54, color=COLORS[palette], zorder=3)
+        memory.text(
+            value + 0.08,
+            index,
+            f"{value:.2f}",
+            va="center",
+            ha="left",
+            fontsize=6.5,
+            color=INK,
+            bbox=halo,
+            zorder=4,
+        )
+    memory.set(
+        xlim=(0, max(rows[key]["benchmark_peak_allocated_gb"] for key, _, _ in LADDER) * 1.22)
+    )
+    above = memory.get_xaxis_transform()
+    memory.text(
+        target + 0.06,
+        1.015,
+        "25% target",
+        fontsize=6.5,
+        color=MUTED,
+        va="bottom",
+        ha="left",
+        transform=above,
+        clip_on=False,
+    )
+    if "NF4" in ceiling:
+        memory.text(
+            b16_peak - ceiling["NF4"]["saved_gb"] - 0.06,
+            1.015,
+            "NF4 limit (37%)",
+            fontsize=6.5,
+            color=COLORS["Q4"],
+            va="bottom",
+            ha="right",
+            transform=above,
+            clip_on=False,
+        )
+
+    for index, (key, _, palette) in enumerate(LADDER):
+        rung = ladder[key]
+        color = COLORS[palette]
+        latency.barh(index, rung["median_ms"], height=0.54, color=tint(color, 0.25), zorder=2)
+        latency.plot(
+            [rung["median_ms"], rung["p95_ms"]],
+            [index, index],
+            color=color,
+            lw=1.2,
             zorder=3,
         )
-        dx, dy, ha = {
-            "B16": (-0.12, 0.5, "right"),
-            "Q8": (0.12, -1.3, "left"),
-            "Q4": (0.12, 0.35, "left"),
-            "C1": (0.14, -1.6, "left"),
-            "C2": (0.14, 0.25, "left"),
-            "C3": (0.14, -1.25, "left"),
-            "C4": (0.12, 0.45, "left"),
-        }[k]
-        a.text(
-            r["peak_allocated_gb"] + dx,
-            r["success_pct"] + dy,
-            k,
-            ha=ha,
-            fontsize=7,
-            color=COLORS[k],
-            weight="bold",
+        latency.scatter([rung["p95_ms"]], [index], marker="|", s=28, color=color, lw=1.1, zorder=4)
+        latency.scatter(
+            [rung["median_ms"]],
+            [index],
+            s=18,
+            color=color,
+            edgecolor="white",
+            linewidth=0.6,
+            zorder=4,
         )
-    a.set(
-        xlim=(0, 6.1),
-        ylim=(88, 100),
-        xlabel="Peak allocated GPU memory (GB)",
-        ylabel="LIBERO-Spatial success (%, 500 trials)",
-    )
-    a.set_title("(a) Success is retained down to 0.94 GB", loc="left")
-    for k in keys:
-        r = rows[k]
-        b.plot([r["peak_allocated_gb"]] * 2, [r["median_ms"], r["p95_ms"]], color=COLORS[k], lw=1)
-        b.scatter(r["peak_allocated_gb"], r["median_ms"], s=26, color=COLORS[k], zorder=3)
-        dx, dy = {
-            "B16": (-0.15, 6),
-            "Q8": (0.15, -2),
-            "Q4": (0.15, -5),
-            "C1": (-0.07, -12),
-            "C2": (0.12, 6),
-            "C3": (0.13, -3),
-            "C4": (0.12, 6),
-        }[k]
-        b.text(
-            r["peak_allocated_gb"] + dx,
-            r["median_ms"] + dy,
-            k,
-            ha="right" if dx < 0 else "left",
-            fontsize=7,
-            color=COLORS[k],
-            weight="bold",
+        latency.text(
+            rung["p95_ms"] + 1.5,
+            index,
+            f"{rung['median_ms']:.1f}",
+            va="center",
+            ha="left",
+            fontsize=6.5,
+            color=INK,
         )
-    b.set(
-        xlim=(0, 6.1),
-        ylim=(0, 175),
-        xlabel="Peak allocated GPU memory (GB)",
-        ylabel="Observation-to-action latency (ms)",
-    )
-    b.set_title("(b) Latency: stock paths slower, graph engine (C4) faster", loc="left")
-    fig.savefig(OUT / "tradeoff.pdf")
-    plt.close(fig)
+    latency.set(xlim=(0, max(rung["p95_ms"] for rung in ladder.values()) * 1.28))
 
+    for ax, xlabel in (
+        (memory, "Peak allocated GPU memory (GB)"),
+        (latency, "Observation-to-action latency (ms)"),
+    ):
+        ax.set(yticks=list(positions), xlim=ax.get_xlim(), xlabel=xlabel)
+        ax.set_ylim(len(LADDER) - 0.40, -0.62)
+        ax.xaxis.grid(True)
+        ax.yaxis.grid(False)
+        ax.spines["left"].set_visible(False)
+        ax.tick_params(axis="y", length=0, pad=4)
+    memory.set_yticklabels(labels)
+    latency.set_yticklabels([])
+    panel_label(memory, "a", "Peak memory", x=0.0, y=1.12)
+    panel_label(latency, "b", "Latency: median (dot) to 95th percentile", x=0.0, y=1.12)
 
-def fig_tasks(n: dict) -> None:
-    rows = n["rows"]
-    keys = ["B16", "Q8", "Q4", "C1", "C2", "C3", "C4"]
-    mat = np.array([rows[k]["per_task"] for k in keys]).T * 2  # percent of 50 trials
-    fig, ax = plt.subplots(figsize=(COL, 1.8))
-    cmap = mpl.colors.LinearSegmentedColormap.from_list("s", ["#b91c1c", "#fde68a", "#f8fafc"])
-    ax.imshow(mat.T, aspect="auto", cmap=cmap, vmin=55, vmax=100)
-    for i in range(mat.shape[0]):
-        for j in range(mat.shape[1]):
-            ax.text(
-                i,
-                j,
-                f"{mat[i, j]:.0f}",
-                ha="center",
-                va="center",
-                fontsize=6.4,
-                color="white" if mat[i, j] < 75 else INK,
-            )
-    ax.set(
-        xticks=range(10),
-        xticklabels=[str(t) for t in range(10)],
-        yticks=range(len(keys)),
-        yticklabels=keys,
-        xlabel="LIBERO-Spatial task",
-    )
-    ax.grid(False)
-    for s in ax.spines.values():
-        s.set_visible(False)
-    ax.tick_params(length=0)
-    fig.savefig(OUT / "tasks.pdf")
+    fig.savefig(OUT / "ladder.pdf")
     plt.close(fig)
+    return {
+        "status": "ok",
+        "rungs": {
+            key: {
+                "peak_allocated_gb": rows[key]["benchmark_peak_allocated_gb"],
+                "median_ms": ladder[key]["median_ms"],
+                "p95_ms": ladder[key]["p95_ms"],
+            }
+            for key, _, _ in LADDER
+        },
+    }

@@ -1,15 +1,16 @@
-"""Collect per-recipe measurements into studies/compression/summary.csv.
+"""Aggregate Study B per-recipe measurements into studies/program-v1/summary.csv.
 
 Example: python -m evaluation.compression.analysis
-Reads studies/compression/recipes/*.json and measurements/<recipe>/<phase>/.
+Reads studies/program-v1/recipes/*.json and measurements/<recipe>/<phase>/.
 """
 
+import argparse
 import csv
 
 from evaluation.analysis import paired_difference
 from evaluation.common import ROOT, read_json
 
-STUDY = ROOT / "studies/compression"
+STUDY = ROOT / "studies/program-v1"
 
 ROLLOUT_PHASES = ["smoke", "development", "final"]
 
@@ -32,18 +33,17 @@ def rollout_columns(candidate, phase, baseline_rows):
     run = completed(candidate, phase)
     if run is None:
         return {}
-    rows = episodes(run[1])
-    columns = {
-        f"{phase}_successes": sum(int(r["success"]) for r in rows),
-        f"{phase}_episodes": len(rows),
-    }
+    record, folder = run
+    if (folder / "episodes.csv").exists():
+        rows = episodes(folder)
+        successes, n = sum(int(r["success"]) for r in rows), len(rows)
+    else:  # compacted smoke: counts preserved in run.json summary
+        successes, n = int(record["summary"]["successes"]), int(record["summary"]["episodes"])
+        rows = None
+    columns = {f"{phase}_successes": successes, f"{phase}_episodes": n}
     if baseline_rows is not None:
         if phase == "smoke":  # one state per task: no interval, plain difference
-            change = (
-                100
-                * (columns[f"{phase}_successes"] - sum(int(r["success"]) for r in baseline_rows))
-                / len(rows)
-            )
+            change = 100 * (successes - sum(int(r["success"]) for r in baseline_rows)) / n
         else:
             change = paired_difference(baseline_rows, rows)["difference_pp"]
         columns[f"{phase}_paired_change_pp"] = change
@@ -92,6 +92,7 @@ def summary_row(recipe, baselines):
 
 
 def main():
+    argparse.ArgumentParser(description=__doc__).parse_args()
     baselines = {}
     for phase in ROLLOUT_PHASES:
         run = completed("B16", phase)

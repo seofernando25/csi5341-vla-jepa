@@ -1,0 +1,22 @@
+{
+  "id": "precision-joint-va-hqq2",
+  "family": "precision-joint-vision-action",
+  "changes": [
+    {
+      "method": "hqq",
+      "scope": "vision_blocks",
+      "bits": 2,
+      "axis": 0,
+      "group_size": 64,
+      "backend": "pytorch"
+    },
+    {
+      "method": "hqq",
+      "scope": "action_mlp",
+      "bits": 2,
+      "axis": 1,
+      "group_size": 64,
+      "backend": "pytorch"
+    }
+  ]
+}

@@ -2,12 +2,9 @@
 
 from __future__ import annotations
 
-import csv
-import json
 import math
 from collections.abc import Callable
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Any
 
 from rsi.api import CellMeta, Observation
@@ -31,6 +28,8 @@ class TreeNode:
     summary: str
     cycle: int
     tags: tuple[str, ...] = ()
+    successes: int | None = None
+    episodes: int | None = None
 
 
 class DiscoveryTree:
@@ -94,8 +93,8 @@ class DiscoveryTree:
             error=node.error,
             delta_vs_baseline=delta_base,
             delta_vs_parent=delta_parent,
-            n_valid=1 if node.valid else 0,
-            n_total=1 if node.evaluated else 0,
+            n_valid=node.successes if node.successes is not None else int(node.valid),
+            n_total=node.episodes if node.episodes is not None else int(node.evaluated),
             mechanism_family=node.mechanism_family,
             summary=node.summary,
             cycle=node.cycle,
@@ -161,9 +160,19 @@ class ReplayQuestion:
         return actions
 
     def meta(self, cell_id: str) -> CellMeta:
-        if cell_id not in self.tree.nodes:
-            raise KeyError(f"unknown cell_id: {cell_id!r}")
-        return self.tree.to_meta(self.tree.nodes[cell_id])
+        """Metadata for a revealed or currently legal cell; unrevealed non-legal cells raise."""
+        if cell_id in self._revealed:
+            return self.tree.to_meta(self.tree.nodes[cell_id])
+        if cell_id in self.legal_actions():
+            node = self.tree.nodes[cell_id]
+            return CellMeta(
+                cell_id=cell_id,
+                branch=node.branch,
+                attempt=node.attempt,
+                parent_id=node.parent_id,
+                seq=-1,
+            )
+        raise KeyError(f"cell_id {cell_id!r} is not observed or legal")
 
     def probe_batch(
         self,
@@ -201,114 +210,6 @@ class ReplayQuestion:
         return revealed_now
 
 
-def _normalize_fail_class(record: dict[str, Any]) -> tuple[str, str | None, bool, bool]:
-    status = record.get("status", "unknown")
-    if status == "ok":
-        return "ok", None, True, True
-    if status == "implementation_failure":
-        return (
-            "implementation_failure",
-            record.get("summary") or "implementation failure",
-            True,
-            False,
-        )
-    if status == "runtime_failure":
-        return "runtime_failure", record.get("summary") or "runtime failure", True, False
-    if status == "interrupted":
-        return "interrupted", record.get("summary") or "interrupted", False, False
-    return str(status), record.get("summary"), False, False
-
-
-def from_attempts_jsonl(
-    path: str | Path,
-    baseline_score: float = -0.4074,
-    world_id: str = "libero-smolvlm-full",
-) -> DiscoveryTree:
-    """Load a DiscoveryTree from a Dream-RSI attempts.jsonl search journal."""
-    records = [json.loads(line) for line in Path(path).read_text().splitlines() if line.strip()]
-    return _records_to_tree(records, baseline_score=baseline_score, world_id=world_id)
-
-
-def partition_attempts_by_root_cycle(
-    path: str | Path,
-    baseline_score: float = -0.4074,
-) -> list[DiscoveryTree]:
-    """Partition attempts.jsonl into independent replay worlds grouped by root creation cycle."""
-    records = [json.loads(line) for line in Path(path).read_text().splitlines() if line.strip()]
-    by_id = {r["attempt_id"]: r for r in records}
-
-    def root_cycle(r: dict[str, Any]) -> int:
-        cur = r
-        while cur["parent"] not in (None, "root") and cur["parent"] in by_id:
-            cur = by_id[cur["parent"]]
-        return int(cur.get("cycle", 0))
-
-    buckets: dict[int, list[dict[str, Any]]] = {}
-    for r in records:
-        buckets.setdefault(root_cycle(r), []).append(r)
-
-    return [
-        _records_to_tree(
-            buckets[cyc],
-            baseline_score=baseline_score,
-            world_id=f"libero-smolvlm-cycle{cyc}",
-        )
-        for cyc in sorted(buckets)
-    ]
-
-
-def _records_to_tree(
-    records: list[dict[str, Any]],
-    baseline_score: float,
-    world_id: str,
-) -> DiscoveryTree:
-    branch_map: dict[str, int] = {}
-    attempt_map: dict[str, int] = {}
-    next_branch = 0
-    nodes: list[TreeNode] = []
-
-    for seq, rec in enumerate(records):
-        cid = rec["attempt_id"]
-        parent = rec.get("parent")
-        if parent in (None, "root") or parent not in branch_map:
-            branch = next_branch
-            next_branch += 1
-            attempt = 0
-            norm_parent = "root"
-        else:
-            branch = branch_map[parent]
-            attempt = attempt_map[parent] + 1
-            norm_parent = parent
-        branch_map[cid] = branch
-        attempt_map[cid] = attempt
-
-        fail_class, error, evaluated, valid = _normalize_fail_class(rec)
-        proposal = rec.get("proposal") or {}
-        fam = str(proposal.get("mechanism_family") or "")
-        tags: list[str] = [f"cycle:{rec.get('cycle', 0)}"]
-        if proposal.get("relation_to_parent"):
-            tags.append(str(proposal["relation_to_parent"]))
-        nodes.append(
-            TreeNode(
-                cell_id=cid,
-                branch=branch,
-                attempt=attempt,
-                parent_id=norm_parent,
-                seq=seq,
-                score=float(rec["score"]) if rec.get("score") is not None else None,
-                evaluated=evaluated,
-                valid=valid,
-                fail_class=fail_class,
-                error=error,
-                mechanism_family=fam,
-                summary=str(rec.get("summary") or ""),
-                cycle=int(rec.get("cycle", 0)),
-                tags=tuple(tags),
-            )
-        )
-    return DiscoveryTree(world_id=world_id, baseline_score=baseline_score, nodes=nodes)
-
-
 def make_synthetic_tree(
     world_id: str,
     branches: list[list[tuple[float | None, str]]],
@@ -342,70 +243,3 @@ def make_synthetic_tree(
             parent_id = cid
             seq += 1
     return DiscoveryTree(world_id=world_id, baseline_score=baseline_score, nodes=nodes)
-
-
-def from_compression_summary(
-    path: str | Path = "studies/compression/summary.csv",
-    smoke_gate: int = 8,
-    dev_gate: int = 77,
-) -> tuple[DiscoveryTree, DiscoveryTree]:
-    """Distill Study B's Qwen compression summary.csv into smoke and dev DiscoveryTrees.
-
-    Each family forms a branch ordered from mildest (largest bytes) to most aggressive
-    (smallest bytes). Score is gate-qualified size reduction: 1 - bytes / B16_bytes.
-    """
-    with open(path, newline="") as f:
-        rows = list(csv.DictReader(f))
-    b16 = next(r for r in rows if r["candidate"] == "B16")
-    b16_bytes = float(b16["resident_tensor_storage_bytes"])
-
-    def build_tree(world_id: str, col: str, gate: int) -> DiscoveryTree:
-        filtered = [
-            r
-            for r in rows
-            if r["candidate"] != "B16" and r[col] and r["resident_tensor_storage_bytes"]
-        ]
-        by_family: dict[str, list[dict[str, str]]] = {}
-        for r in filtered:
-            by_family.setdefault(r["family"], []).append(r)
-
-        nodes: list[TreeNode] = []
-        seq = 0
-        for b_idx, fam in enumerate(sorted(by_family)):
-            chain = sorted(
-                by_family[fam],
-                key=lambda r: (-float(r["resident_tensor_storage_bytes"]), r["candidate"]),
-            )
-            parent_id = "root"
-            for a_idx, r in enumerate(chain):
-                cid = r["candidate"]
-                succ = int(r[col])
-                passed = succ >= gate
-                reduction = max(0.0, 1.0 - float(r["resident_tensor_storage_bytes"]) / b16_bytes)
-                score = reduction if passed else 0.0
-                fail_class = "ok" if passed else "gate_failed"
-                nodes.append(
-                    TreeNode(
-                        cell_id=cid,
-                        branch=b_idx,
-                        attempt=a_idx,
-                        parent_id=parent_id,
-                        seq=seq,
-                        score=score,
-                        evaluated=True,
-                        valid=passed,
-                        fail_class=fail_class,
-                        error=None if passed else f"{col}={succ}<{gate}",
-                        mechanism_family=fam,
-                        summary=f"{cid}: {col}={succ}, red={reduction:.3f}",
-                        cycle=0,
-                    )
-                )
-                parent_id = cid
-                seq += 1
-        return DiscoveryTree(world_id=world_id, baseline_score=0.0, nodes=nodes)
-
-    return (
-        build_tree("qwen-compression-smoke", "smoke_successes", smoke_gate),
-        build_tree("qwen-compression-dev", "development_successes", dev_gate),
-    )
