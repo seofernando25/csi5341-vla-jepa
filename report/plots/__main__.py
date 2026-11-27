@@ -75,6 +75,7 @@ def main() -> None:
     n["dream_rsi_reserved"] = solution_reserved()
     n["dream_rsi_v2_reserved"] = solution_reserved(STUDY.parent / "program-v2")
     n["dream_rsi_v3_reserved"] = solution_reserved(STUDY.parent / "program-v3")
+    n["dream_rsi_v4_reserved"] = solution_reserved(STUDY.parent / "program-v4")
     reserved = fig_reserved(n)
     if reserved is None:
         print("skip reserved: evidence absent")

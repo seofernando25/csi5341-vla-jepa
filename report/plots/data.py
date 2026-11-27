@@ -267,7 +267,8 @@ def solution_reserved(study: Path | None = None) -> dict:
     for path in sorted((root / "reserved").glob("*/final/episodes.csv")):
         cell = path.parent.parent.name
         result = optional_json(path.parent / "result.json") or {}
-        if result.get("status") != "ok":
+        # guard_violation marks a contaminated latency run; episodes remain valid.
+        if result.get("status") not in ("ok", "guard_violation"):
             continue
         rows = pd.read_csv(path)
         if expected and len(rows) < expected:
@@ -290,7 +291,7 @@ def solution_reserved(study: Path | None = None) -> dict:
             except (KeyError, ValueError):
                 pass
         fixed = (audit.get(cell) or {}).get("new") or {}
-        sizes = _node_file(root, cell, "score.json").get("sizes") or {}
+        sizes = result.get("sizes") or _node_file(root, cell, "score.json").get("sizes") or {}
         resident = fixed.get("resident_bytes") or sizes.get("resident_bytes")
         baseline = fixed.get("baseline_resident_bytes") or sizes.get("baseline_resident_bytes")
         if resident and baseline:
