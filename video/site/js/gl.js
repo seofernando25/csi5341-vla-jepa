@@ -132,6 +132,7 @@ export class Renderer {
   }
 
   draw(node, shadowPass) {
+    if (!node.inst && (Math.abs(node.scale[0]) < 1e-6 || Math.abs(node.scale[1]) < 1e-6 || Math.abs(node.scale[2]) < 1e-6)) return;
     const gl = this.gl, g = this.upload(node.mesh);
     let data, count;
     if (node.inst) { data = node.inst.data; count = node.inst.count; if (!count) return; }
@@ -172,12 +173,15 @@ export class Renderer {
     gl.viewport(0, 0, this.canvas.width, this.canvas.height);
     const bg = scene.bg || [0.9, 0.85, 0.75]; gl.clearColor(...bg, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     gl.disable(gl.CULL_FACE);
-    const proj = m4.persp(((cam.fov || 38) * Math.PI) / 180, this.canvas.width / this.canvas.height, 0.03, 80);
+    // Responsive framing (no black bars): preserve 16:9 horizontal framing on narrower/4:3/split-screen viewports.
+    const aspect = this.canvas.width / this.canvas.height, baseFov = ((cam.fov || 38) * Math.PI) / 180;
+    const vFov = aspect < 16 / 9 ? 2 * Math.atan(Math.tan(baseFov / 2) * (16 / 9) / aspect) : baseFov;
+    const proj = m4.persp(vFov, aspect, 0.03, 80);
     const vp = m4.mul(proj, m4.lookAt(cam.eye, cam.target));
     gl.uniformMatrix4fv(this.u.uVP, false, vp);
     gl.uniformMatrix4fv(this.u.uLVP, false, lvp);
-    gl.uniform3fv(this.u.uSun, sun); gl.uniform3fv(this.u.uSunCol, scene.sunCol || [1.5, 1.35, 1.1]);
-    gl.uniform3fv(this.u.uSky, scene.sky || [0.42, 0.45, 0.5]); gl.uniform3fv(this.u.uGround, scene.ground || [0.3, 0.25, 0.2]);
+    gl.uniform3fv(this.u.uSun, sun); gl.uniform3fv(this.u.uSunCol, scene.sunCol || [1.85, 1.65, 1.35]);
+    gl.uniform3fv(this.u.uSky, scene.sky || [0.26, 0.28, 0.32]); gl.uniform3fv(this.u.uGround, scene.ground || [0.16, 0.13, 0.10]);
     gl.uniform3fv(this.u.uEye, cam.eye); gl.uniform3fv(this.u.uBg, bg); gl.uniform1f(this.u.uFog, scene.fog ?? 0.04);
     gl.uniform1i(this.u.uTex, 0); gl.uniform1i(this.u.uSh, 1);
     gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, this.shTex);
@@ -189,7 +193,7 @@ export class Renderer {
     gl.depthMask(true); gl.disable(gl.BLEND);
     if (this.post) {
       const fx = scene.fx || {}, focus = cam.focus ?? v3.len(v3.sub(cam.target, cam.eye));
-      this.post.finish({ focus, aperture: (cam.dof ?? fx.dof ?? 4.5) * this.canvas.height / 1080, grain: (this.still ? 0 : Math.floor(performance.now() / 83) % 12) * 7.1, vignette: fx.vignette ?? 0.55 });
+      this.post.finish({ focus, aperture: (cam.dof ?? fx.dof ?? 4.5) * this.canvas.height / 1080, grain: (this.still ? 0 : Math.floor(performance.now() / 83) % 12) * 7.1, vignette: fx.vignette ?? 0.82 });
     }
     // Dedicated post-FX overlay pass: clears depth so callout cards/leaders never clip into the bench or blur in DOF.
     if (overlays.length) {
@@ -202,7 +206,7 @@ export class Renderer {
       gl.uniformMatrix4fv(this.u.uVP, false, vp);
       gl.uniformMatrix4fv(this.u.uLVP, false, lvp);
       gl.uniform3fv(this.u.uSun, [0, 0.3, 0.95]); gl.uniform3fv(this.u.uSunCol, [0.0, 0.0, 0.0]);
-      gl.uniform3fv(this.u.uSky, [0.96, 0.96, 0.96]); gl.uniform3fv(this.u.uGround, [0.90, 0.90, 0.90]);
+      gl.uniform3fv(this.u.uSky, [1.0, 1.0, 1.0]); gl.uniform3fv(this.u.uGround, [1.0, 1.0, 1.0]);
       gl.uniform3fv(this.u.uEye, cam.eye); gl.uniform3fv(this.u.uBg, bg); gl.uniform1f(this.u.uFog, 0);
       gl.uniform1i(this.u.uTex, 0); gl.uniform1i(this.u.uSh, 1);
       gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, this.shTex);

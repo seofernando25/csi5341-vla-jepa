@@ -43,9 +43,9 @@ function cuttingMat(w, h) {
 
 function pegboard(w, h) {
   const c = cv(w, h), g = c.getContext('2d');
-  g.fillStyle = '#5a6a6c'; g.fillRect(0, 0, w, h);
-  const r = rng(3); for (let i = 0; i < 600; i++) { g.fillStyle = `rgba(${r() > 0.5 ? '255,255,255' : '0,0,0'},${r() * 0.05})`; g.fillRect(r() * w, r() * h, 60 + r() * 120, 2); }
-  g.fillStyle = 'rgba(8,14,16,.65)'; for (let x = 12; x < w; x += 24) for (let y = 12; y < h; y += 24) { g.beginPath(); g.arc(x, y, 3.2, 0, 6.28); g.fill(); }
+  g.fillStyle = '#252d30'; g.fillRect(0, 0, w, h);
+  const r = rng(3); for (let i = 0; i < 600; i++) { g.fillStyle = `rgba(${r() > 0.5 ? '255,255,255' : '0,0,0'},${r() * 0.04})`; g.fillRect(r() * w, r() * h, 60 + r() * 120, 2); }
+  g.fillStyle = 'rgba(5,8,10,.78)'; for (let x = 12; x < w; x += 24) for (let y = 12; y < h; y += 24) { g.beginPath(); g.arc(x, y, 3.2, 0, 6.28); g.fill(); }
   return c;
 }
 

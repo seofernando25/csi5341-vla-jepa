@@ -25,14 +25,15 @@ export const rod = (p0, p1, r, c) => setRod(new Node(UC, col(c)), p0, p1, r);
 export const disc = (r, c, x, y, z, axis = 'z') => { const n = cyl(r, r * 0.4, c, x, y, z); if (axis === 'z') n.rot = quat.euler(Math.PI / 2, 0, 0); return n; };
 
 const FONT = {
-  marker: '"Marker Felt","Chalkboard SE","Bradley Hand","Comic Sans MS",cursive',
-  stencil: '"DIN Condensed","Impact","Haettenschweiler","Arial Narrow",sans-serif',
-  mono: '"Courier New","SF Mono",Menlo,monospace',
+  marker: '"Space Grotesk","Avenir Next","Helvetica Neue",sans-serif',
+  stencil: '"Barlow Condensed","DIN Condensed","Impact","Arial Narrow",sans-serif',
+  mono: '"IBM Plex Mono","SF Mono","Courier New",monospace',
+  display: '"Space Grotesk","Avenir Next","Helvetica Neue",sans-serif',
 };
 const cv = (w, h) => Object.assign(document.createElement('canvas'), { width: Math.max(2, Math.ceil(w)), height: Math.max(2, Math.ceil(h)) });
 const textCache = new Map();
-export function textCanvas(text, { font = 'marker', px = 96, color = '#1c1a17' } = {}) {
-  const key = `${text}|${font}|${color}`;
+export function textCanvas(text, { font = 'marker', px = 160, color = '#1c1a17' } = {}) {
+  const key = `${text}|${font}|${color}|${px}`;
   if (textCache.has(key)) return textCache.get(key);
   const lines = String(text).split('\n'), probe = cv(8, 8).getContext('2d'), f = `bold ${px}px ${FONT[font]}`;
   probe.font = f;
@@ -52,29 +53,37 @@ export function sprite(canvas, h, { mode = 2, flat = false, color = [1, 1, 1, 1]
 }
 export const label = (text, size, o = {}) => { const c = textCanvas(text, o); return sprite(c, size * 1.2 * String(text).split('\n').length * 1.25, { flat: o.flat }); };
 
-// Opaque archival callout card (writes depth so DOF never blurs it against the background wall).
+// Floating Apple-keynote typography overlay (no boxes or side borders; renders crisp over the dark spotlight scene).
 // Origin is at left-center so it scales cleanly out from a leader line.
-export function calloutCard(title, sub = '', { accent = '#2d6a68', badge = '', w = 0.36, h = 0.088 } = {}) {
-  const cw = 640, ch = Math.round(cw * (h / w)), c = cv(cw, ch), g = c.getContext('2d');
-  g.fillStyle = '#f6efe0'; g.fillRect(0, 0, cw, ch);
-  g.fillStyle = accent; g.fillRect(0, 0, 16, ch);
-  g.strokeStyle = 'rgba(43,33,24,0.25)'; g.lineWidth = 4; g.strokeRect(2, 2, cw - 4, ch - 4);
-  g.fillStyle = '#1d1712'; g.textBaseline = 'middle'; g.textAlign = 'left';
-  g.font = `bold 38px "Avenir Next","Helvetica Neue",sans-serif`;
-  g.fillText(title, 34, sub ? ch * 0.36 : ch * 0.5);
-  if (sub) {
-    g.fillStyle = '#5c4733'; g.font = `500 26px "Avenir Next","Helvetica Neue",sans-serif`;
-    g.fillText(sub, 34, ch * 0.72);
-  }
+const BRIGHT_ACCENT = { '#2d6a68': '#6ee7d8', '#a8321f': '#ff7b6b', '#b8860b': '#ffd166', '#d47324': '#ff9f43', '#b88952': '#f3c68f', '#8c643c': '#e2b587', '#9e9788': '#e0dbd2' };
+export function calloutCard(title, sub = '', { accent = '#2d6a68', badge = '', w = 0.36, h = 0.088, cw = 640 } = {}) {
+  const hi = BRIGHT_ACCENT[accent] || '#faf7f0';
+  const probe = cv(8, 8).getContext('2d');
+  const fTitle = `700 52px ${FONT.display}`, fBadge = `700 34px ${FONT.mono}`, fSub = `500 26px ${FONT.mono}`;
+  probe.font = fTitle; const tw = probe.measureText(title).width;
+  probe.font = fBadge; const bw = badge ? probe.measureText(badge).width + 38 : 0;
+  probe.font = fSub; const subUp = sub ? sub.toUpperCase() : '', sw = subUp ? probe.measureText(subUp).width : 0;
+  cw = Math.max(cw, Math.ceil(Math.max(tw + bw, sw) + 64));
+  const ch = Math.max(110, Math.round(cw * (h / w))), c = cv(cw, ch), g = c.getContext('2d');
+  // Transparent canvas — pure luminous floating typography with soft dark cinematic shadow for contrast.
+  g.shadowColor = 'rgba(8, 6, 4, 0.92)'; g.shadowBlur = 18; g.shadowOffsetX = 0; g.shadowOffsetY = 3;
+  g.fillStyle = '#faf7f0'; g.textBaseline = 'middle'; g.textAlign = 'left';
+  g.font = fTitle;
+  const yTitle = sub ? ch * 0.35 : ch * 0.52;
+  g.fillText(title, 18, yTitle);
   if (badge) {
-    g.fillStyle = accent; g.font = `bold 30px ${FONT.mono}`; g.textAlign = 'right';
-    g.fillText(badge, cw - 24, ch * 0.36);
+    g.font = fBadge; g.fillStyle = hi;
+    g.fillText(badge, 18 + tw + 22, yTitle + 2);
+  }
+  if (sub) {
+    g.shadowBlur = 12;
+    g.fillStyle = 'rgba(250, 247, 240, 0.82)'; g.font = fSub;
+    g.fillText(subUp, 18, ch * 0.76);
   }
   const grp = new Node(); grp.overlay = true;
-  const back = box(w, h, 0.006, 'paper', w / 2, 0, 0); back.shadow = false;
-  const face = new Node(UP, [1, 1, 1, 1]); face.tex = c; face.mode = 1; face.shadow = false;
-  face.scale = [w, h, 1]; face.pos = [w / 2, 0, 0.0036];
-  grp.add(back, face);
+  const face = new Node(UP, [1, 1, 1, 1]); face.tex = c; face.mode = 2; face.shadow = false;
+  face.scale = [w * 1.12, h * 1.12, 1]; face.pos = [w * 0.56, 0, 0.004];
+  grp.add(face);
   return grp;
 }
 
@@ -104,7 +113,7 @@ export function setThin(t, thin, gap = 0.004) { // re-stack a tower at a new thi
   t.top = y;
 }
 
-export function shippingBox({ w = 0.32, d = 0.28, h = 0.2, text = '4 GB', sub = 'GPU · THIS SIDE UP', lid = false, cutaway = false } = {}) {
+export function shippingBox({ w = 0.32, d = 0.28, h = 0.2, text = '4 GB', sub = 'GPU / THIS SIDE UP', lid = false, cutaway = false } = {}) {
   const g = new Node(), t = 0.006;
   g.add(box(w, t, d, 'kraft_dark', 0, 0.006 + t / 2, 0), box(w, h, t, 'kraft', 0, h / 2, -d / 2));
   for (const s of [-1, 1]) g.add(box(t, h, d, 'kraft', (s * w) / 2, h / 2, 0));

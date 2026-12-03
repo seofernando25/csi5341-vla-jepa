@@ -1,6 +1,6 @@
 import { Player } from './player.js';
 import { loadAssets } from './glb.js';
-await loadAssets(['arm_base','arm_joint','arm_hand','bowl','plate','spool','monitor','pliers']);
+await Promise.all([document.fonts.ready, loadAssets(['arm_base','arm_joint','arm_hand','bowl','plate','spool','monitor','pliers'])]);
 
 const $ = (id) => document.getElementById(id), tl = await (await fetch('data/timeline.json')).json(), p = new Player($('gl'), tl);
 const fmt = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
@@ -9,13 +9,15 @@ const hint = (m) => { $('hint').textContent = m; $('hint').classList.add('on'); 
 $('ticks').innerHTML = tl.map((b) => `<i style="left:${(b.start / p.total) * 100}%"></i>`).join('');
 
 function caption() {
+  if (!p.started && p.global < 0.05) return $('capText').replaceChildren();
   const k = p.sentenceIndex(), s = p.b.sentences[k]; if (!s) return $('capText').replaceChildren();
   const t = p.t; $('capText').innerHTML = s.words.map((w) => (t >= w.t - 0.05 ? w.w : `<span style="opacity:.0">${w.w}</span>`)).join(' ');
 }
 function ui() {
   $('fill').style.width = `${(p.global / p.total) * 100}%`; $('time').textContent = `${fmt(p.global)} / ${fmt(p.total)}`; $('title').textContent = `${p.b.beat}. ${p.b.title}`;
   $('play').textContent = p.paused ? '▶' : '❚❚'; $('gentle').textContent = `gentle: ${p.gentle ? 'on' : 'off'}`; $('spd').textContent = `${p.speed}×`;
-  if (p.waiting) $('hint').textContent = 'Enter ↵ to continue', $('hint').classList.add('on'); else if (!$('hint').dataset.keep) { /* auto-hides */ }
+  $('titleCard').classList.toggle('on', p.global < 4.8);
+  if (p.waiting) $('hint').textContent = 'Enter to continue', $('hint').classList.add('on'); else if (!$('hint').dataset.keep) { /* auto-hides */ }
 }
 (function tick() { caption(); ui(); requestAnimationFrame(tick); })();
 p.addEventListener('state', () => { if (!p.waiting) $('hint').classList.remove('on'); });
@@ -36,10 +38,12 @@ let vol = rawVol === null || rawVol === '' ? 1 : Number(rawVol);
 if (!Number.isFinite(vol)) vol = 1;
 vol = Math.min(1, Math.max(0, vol));
 let muted = storeGet('vla-mute') === '1';
+const ICO_ON = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M19 5a10 10 0 0 1 0 14"/></svg>';
+const ICO_OFF = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>';
 const applyVol = () => {
   const silent = muted || vol <= 0;
   p.setVolume(vol, muted);
-  $('mute').textContent = silent ? '🔇' : vol < 0.5 ? '🔉' : '🔊';
+  $('mute').innerHTML = silent ? ICO_OFF : ICO_ON;
   $('mute').setAttribute('aria-pressed', String(silent));
   const shown = String(silent ? 0 : vol);
   if ($('vol').value !== shown) $('vol').value = shown;

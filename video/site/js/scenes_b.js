@@ -22,25 +22,25 @@ function a4() { // One continuous take: explode tower with crisp overlay callout
   tw.pos = [twX, 0.006, z0]; bx.pos = [bxX, 0, z0];
   const WM = tw.floors[3], AH = tw.floors[4];
   const specs = [
-    ['VISION ENCODER', 'reads the camera', '#9e9788', '0.41B'],
-    ['EMBEDDINGS', 'maps tokens to vectors', '#8c643c', '0.31B'],
-    ['LANGUAGE DECODER', 'the biggest floor by far', '#b88952', '1.41B'],
-    ['WORLD MODEL', 'training only — never called', '#2d6a68', '0.49B'],
-    ['ACTION HEAD', 'turns it into arm motion', '#d47324', '0.16B'],
+    ['VISION', '', '#9e9788', '0.41B'],
+    ['EMBEDDINGS', '', '#8c643c', '0.31B'],
+    ['DECODER', '', '#b88952', '1.41B'],
+    ['WORLD MODEL', 'TRAINING ONLY', '#2d6a68', '0.49B'],
+    ['ACTION HEAD', '', '#d47324', '0.16B'],
   ];
   const callouts = tw.floors.map((_, i) => {
     const [title, sub, accent, badge] = specs[i];
     const card = calloutCard(title, sub, { accent, badge, w: 0.44, h: 0.095 });
-    const line = box(1, 0.0035, 0.0035, 'ink', 0, 0, 0); line.overlay = true; line.shadow = false;
-    const dot = cyl(0.006, 0.004, 'ink', 0, 0, 0); dot.rot = quat.euler(Math.PI / 2, 0, 0); dot.overlay = true; dot.shadow = false;
+    const line = box(1, 0.003, 0.003, 'paper', 0, 0, 0); line.overlay = true; line.shadow = false;
+    const dot = cyl(0.006, 0.004, 'paper', 0, 0, 0); dot.rot = quat.euler(Math.PI / 2, 0, 0); dot.overlay = true; dot.shadow = false;
     s.root.add(line, dot, card);
     return { card, line, dot };
   });
   // Rim comparison line + crisp overlay badges for Act 2 & 3
   const rim = box(1, 0.004, 0.004, 'red', 0, BOXH, z0 + 0.14); rim.overlay = true; rim.shadow = false;
-  const freeCard = calloutCard('FREE TO DROP', 'never called at runtime', { accent: '#2d6a68', badge: '−0.49B', w: 0.36, h: 0.082 });
-  const overCard = calloutCard('STILL OVER', '4 floors exceed the 4 GB rim', { accent: '#a8321f', badge: '> 4 GB', w: 0.38, h: 0.082 });
-  const rimTag = calloutCard('4 GB LIMIT', '', { accent: '#a8321f', w: 0.18, h: 0.044 });
+  const freeCard = calloutCard('FREE', '', { accent: '#2d6a68', badge: '-0.49B', w: 0.30, h: 0.072, cw: 360 });
+  const overCard = calloutCard('STILL OVER', '', { accent: '#a8321f', badge: '> 4 GB', w: 0.34, h: 0.072, cw: 420 });
+  const rimTag = calloutCard('4 GB', '', { accent: '#a8321f', w: 0.16, h: 0.044, cw: 200 });
   s.root.add(tw, bx, rim, freeCard, overCard, rimTag);
 
   const drop = floorH(0.49) + 0.004;
@@ -129,46 +129,132 @@ function a4() { // One continuous take: explode tower with crisp overlay callout
 }
 
 const SPEC = (k) => [['VISION', 0.41, 'white'], ['EMB', 0.31, 'kraft_dark'], ['DECODER', 1.41, 'kraft', k], ['ACTION', 0.16, 'orange']];
-function a5a() { // thinner and thinner decoder stock; two bits sags
-  const s = stage('warm'), bits = [[8, 0.5], [4, 0.25], [3, 0.19], [2, 0.1]], towers = bits.map(([b, k], i) => { const t = stack(-0.7 + i * 0.47, SPEC(k), 0.24, 0.2); t.pos[2] = -0.1; s.root.add(t, label(`${b}-BIT`, 0.04, { font: 'stencil', flat: true }).at(-0.7 + i * 0.47, 0.008, 0.11)); return t; });
-  s.cam = path([[0, [-0.25, 0.4, 1.7], [-0.25, 0.14, 0], 38], [1, [-0.1, 0.35, 1.5], [-0.05, 0.14, 0], 38]]);
-  const last = towers[3], tilt = last.floors[3];
+function a5() { // One continuous 3Blue1Brown-style take: towers compress 16->8->4->3->2 bits in sequence while success bars + cliff curve rise behind them.
+  const s = stage('warm');
+  const xs = [-0.72, -0.24, 0.24, 0.72], zTw = 0.04, zBar = -0.24;
+  const cfgs = [
+    { bit: '8-BIT', sub: '', k: 0.50, val: 81, tComp: 0.22, tBar: 0.36, accent: '#2d6a68', score: '81/100', note: '' },
+    { bit: '4-BIT', sub: '', k: 0.25, val: 81, tComp: 0.49, tBar: 0.52, accent: '#2d6a68', score: '81/100', note: '' },
+    { bit: '3-BIT', sub: '', k: 0.19, val: 80, tComp: 0.58, tBar: 0.61, accent: '#2d6a68', score: '80/100', note: '' },
+    { bit: '2-BIT', sub: '', k: 0.10, val: 20, tComp: 0.68, tBar: 0.73, accent: '#a8321f', score: '20/100', note: 'CLIFF' },
+  ];
+  const baseDecH = floorH(1.41, 1);
+  const items = cfgs.map((c, i) => {
+    const t = stack(xs[i], SPEC(1), 0.22, 0.18); t.pos = [xs[i], 0.006, zTw];
+    const bar = box(0.15, 1, 0.11, i === 3 ? 'red' : 'teal', xs[i], 0.006, zBar);
+    const bitCard = calloutCard(c.bit, c.sub, { accent: c.accent, w: 0.25, h: 0.072, cw: 300 });
+    const scoreCard = calloutCard(c.score, c.note, { accent: c.accent, w: 0.28, h: 0.078, cw: 320 });
+    const node = cyl(0.014, 0.008, i === 3 ? 'red' : 'teal', 0, 0, 0); node.rot = quat.euler(Math.PI / 2, 0, 0); node.overlay = true; node.shadow = false;
+    s.root.add(t, bar, bitCard, scoreCard, node);
+    return { c, t, bar, bitCard, scoreCard, node };
+  });
+  // Connecting 3Blue1Brown cliff curve segments between consecutive bar tops (overlay pass)
+  const segs = [0, 1, 2].map((i) => {
+    const r = rod([0, 0, 0], [0, 1, 0], 0.0055, i === 2 ? 'red' : 'teal'); r.overlay = true; r.shadow = false;
+    s.root.add(r); return r;
+  });
+  const header = calloutCard('DECODER', '', { accent: '#2d6a68', badge: '16 → 2 BIT', w: 0.56, h: 0.076, cw: 560 });
+  s.root.add(header);
+
+  s.cam = path([
+    [0.00, [-0.14, 0.34, 1.58], [-0.08, 0.18, -0.04], 38],
+    [0.36, [-0.04, 0.40, 1.88], [-0.02, 0.22, -0.06], 38],
+    [0.70, [0.02, 0.46, 2.08], [0.00, 0.25, -0.06], 38],
+    [1.00, [0.08, 0.48, 2.12], [0.02, 0.24, -0.06], 37],
+  ]);
+
+  const barY = (v) => 0.006 + v * 0.0052;
   s.tick = (u) => {
-    const sag = seg(u, 0.55, 0.9);
-    towers.forEach((t, i) => { t.floors[2].pos[1] = t.floors[2].base; const rest = t.floors.slice(3); rest.forEach((f) => { f.pos[1] = f.base; }); });
-    last.floors[3].rot = quat.euler(0, 0, sag * 0.4); last.floors[3].pos = [sag * 0.05, last.floors[3].base - sag * 0.012, 0];
-    last.floors[2].scale[1] = 1 - sag * 0.35; last.floors[3].pos[1] -= sag * 0.01;
-    last.rot = quat.euler(0, 0, sag * 0.15); last.pos[0] = -0.7 + 3 * 0.47 + sag * 0.04;
+    const headA = smooth(seg(u, 0.04, 0.14));
+    header.visible = headA > 0.01;
+    header.pos = [-0.34, 0.63, zBar + 0.08]; header.scale = [headA, headA, 1];
+
+    const pts = [];
+    items.forEach(({ c, t, bar, bitCard, scoreCard, node }, i) => {
+      // Compress decoder floor from 16-bit (1.0) down to target precision k on narration cue.
+      const comp = smooth(seg(u, c.tComp, c.tComp + 0.10));
+      const k = lerp(1, c.k, comp);
+      const dec = t.floors[2], act = t.floors[3];
+      const decH = baseDecH * k;
+      dec.kids[0].scale[1] = decH; dec.kids[0].pos[1] = decH / 2; dec.kids[1].pos[1] = decH + 0.002;
+      act.pos = [0, dec.base + decH + 0.004, 0]; act.rot = quat.id();
+      t.rot = quat.id(); t.pos[0] = xs[i];
+
+      // 2-bit tower buckles & sags after compression.
+      if (i === 3) {
+        const sag = smooth(seg(u, 0.74, 0.90));
+        act.rot = quat.euler(0, 0, -sag * 0.36);
+        act.pos = [sag * 0.04, dec.base + decH + 0.004 - sag * 0.012, 0];
+        t.rot = quat.euler(0, 0, -sag * 0.08);
+      }
+
+      // Crisp archival bit badge floating cleanly below each tower base (overlay pass, zero floor clipping).
+      const bitA = smooth(seg(u, c.tComp - 0.03, c.tComp + 0.05));
+      bitCard.visible = bitA > 0.01;
+      bitCard.pos = [xs[i] - 0.125, -0.025, zTw + 0.16]; bitCard.scale = [bitA, bitA, 1];
+
+      // Success bar rises behind the tower.
+      const bA = smooth(seg(u, c.tBar, c.tBar + 0.10));
+      const h = Math.max(0.001, c.val * 0.0052 * bA);
+      bar.visible = bA > 0.01;
+      bar.scale = [0.15, h, 0.11]; bar.pos = [xs[i], 0.006 + h / 2, zBar];
+
+      const topY = 0.006 + h;
+      const pt = [xs[i], topY, zBar + 0.07]; pts.push({ pt, a: bA });
+      node.visible = bA > 0.05; node.pos = pt; node.scale = [0.014 * bA, 0.008 * bA, 0.014 * bA];
+
+      const scA = smooth(seg(u, c.tBar + 0.04, c.tBar + 0.12));
+      scoreCard.visible = scA > 0.01;
+      scoreCard.pos = [xs[i] - 0.14, (i === 3 ? Math.max(barY(c.val) + 0.12, 0.25) : barY(c.val) + 0.075), zBar + 0.09];
+      scoreCard.scale = [scA, scA, 1];
+    });
+
+    // Connect bar tops with crisp overlay cliff segments.
+    segs.forEach((r, i) => {
+      const a = smooth(seg(u, cfgs[i + 1].tBar + 0.02, cfgs[i + 1].tBar + 0.11));
+      r.visible = a > 0.01;
+      if (!r.visible) return;
+      const p0 = pts[i].pt, p1 = [lerp(p0[0], pts[i + 1].pt[0], a), lerp(p0[1], pts[i + 1].pt[1], a), lerp(p0[2], pts[i + 1].pt[2], a)];
+      const dx = p1[0] - p0[0], dy = p1[1] - p0[1], dz = p1[2] - p0[2], len = Math.hypot(dx, dy, dz) || 1e-6;
+      r.pos = [(p0[0] + p1[0]) / 2, (p0[1] + p1[1]) / 2, (p0[2] + p1[2]) / 2];
+      r.rot = quat.between([0, 1, 0], [dx / len, dy / len, dz / len]);
+      r.scale = [0.0055, len, 0.0055];
+    });
   };
   return s;
 }
 
-function a5b() { // columns 81 / 81 / 80 / 20
-  const s = stage('warm'), vals = [81, 81, 80, 20], names = ['8-BIT', '4-BIT', '3-BIT', '2-BIT'], cols = vals.map((v, i) => {
-    const g = new Node(), c = box(0.2, 1, 0.2, i === 3 ? 'red' : 'kraft'); c.pos = [0, 0.5, 0]; g.pos = [-0.7 + i * 0.47, 0, 0]; g.add(c, label(names[i], 0.04, { font: 'stencil', flat: true }).at(0, 0.008, 0.16));
-    const v_ = label(String(v), 0.09, { font: 'marker', color: i === 3 ? '#a8321f' : '#2b2118' }); g.add(v_); g.c = c; g.v = v_; s.root.add(g); return g;
-  });
-  s.root.add(box(2.1, 0.004, 0.004, 'ink', -0.0, 0.4, 0.12), label('out of 100 attempts', 0.035, { color: '#5a3a1c' }).at(0.0, 0.62, -0.2));
-  s.cam = path([[0, [0.0, 0.6, 2.4], [-0.05, 0.3, 0], 38], [1, [0.0, 0.55, 2.2], [-0.05, 0.3, 0], 38]]);
-  s.tick = (u) => cols.forEach((g, i) => { const h = Math.max(0.001, vals[i] * 0.005 * seg(u, 0.05 + i * 0.1, 0.35 + i * 0.1)); g.c.scale[1] = h; g.c.pos[1] = h / 2; g.v.pos = [0, h + 0.07, 0.11]; g.v.visible = h > 0.05; });
-  return s;
-}
-
-function a6a() { // two belts: words crisp, picture greying
+function a6a() { // two belts: words crisp, picture greying — with 3B1B overlay callouts
   const s = stage('cold'), tw = tower({ labels: false }), words = [...'PUTTHEBOWLONTHEPLATE'].map((c) => tile(c)), pics = Array.from({ length: 16 }, (_, i) => tile('', i / 15));
-  tw.pos = [0.5, 0, 0.0]; const b1 = belt(-0.75, 0.2, -0.1, words), b2 = belt(-0.75, 0.2, 0.1, pics);
-  const dw = dial('WORDS  1.00', 1), dp = dial('PICTURE  0.18', 0.18); dw.pos = [-0.35, 0, -0.35]; dp.pos = [0.0, 0, -0.35];
-  s.root.add(b1, b2, tw, dw, dp, label('2-BIT DECODER', 0.03, { font: 'stencil' }).at(0.5, 0.27, 0.12));
-  s.cam = path([[0, [-0.4, 0.55, 1.1], [-0.3, 0.04, 0.0], 36], [0.55, [0.05, 0.4, 1.0], [0.0, 0.08, -0.05], 34], [1, [0.12, 0.28, 0.85], [-0.05, 0.1, -0.2], 34]]);
-  s.tick = (u, t) => { b1.run(t); b2.run(t); dp.set(lerp(1, 0.18, seg(u, 0.4, 0.8))); dw.set(1); };
+  tw.pos = [0.52, 0.006, 0.0]; const b1 = belt(-0.75, 0.2, -0.1, words), b2 = belt(-0.75, 0.2, 0.1, pics);
+  const dw = dial('WORDS  1.00', 1), dp = dial('PICTURE  0.18', 0.18); dw.pos = [-0.38, 0.006, -0.35]; dp.pos = [0.02, 0.006, -0.35];
+  const cWords = calloutCard('WORDS', '', { accent: '#2d6a68', badge: '1.00', w: 0.30, h: 0.068, cw: 360 });
+  const cPic = calloutCard('PICTURE', '', { accent: '#a8321f', badge: '0.18', w: 0.32, h: 0.068, cw: 380 });
+  const cDec = calloutCard('2-BIT', 'DECODER', { accent: '#a8321f', w: 0.26, h: 0.068, cw: 300 });
+  s.root.add(b1, b2, tw, dw, dp, cWords, cPic, cDec);
+  s.cam = path([[0, [-0.36, 0.52, 1.18], [-0.24, 0.06, -0.02], 36], [0.55, [0.04, 0.42, 1.12], [0.0, 0.10, -0.06], 36], [1, [0.08, 0.34, 1.02], [-0.04, 0.12, -0.18], 35]]);
+  s.tick = (u, t) => {
+    b1.run(t); b2.run(t); dp.set(lerp(1, 0.18, seg(u, 0.4, 0.8))); dw.set(1);
+    const wA = smooth(seg(u, 0.25, 0.38)), pA = smooth(seg(u, 0.55, 0.72)), dA = smooth(seg(u, 0.08, 0.22));
+    cWords.visible = wA > 0.01; cWords.pos = [-0.55, 0.25, -0.32]; cWords.scale = [wA, wA, 1];
+    cPic.visible = pA > 0.01; cPic.pos = [-0.14, 0.25, -0.32]; cPic.scale = [pA, pA, 1];
+    cDec.visible = dA > 0.01; cDec.pos = [0.20, 0.34, 0.08]; cDec.scale = [dA, dA, 1];
+  };
   s.shadowRadius = 1.6; return s;
 }
 
 function a6b() { // the arm closes on air
-  const s = stage('cold'), T = task(s.root), q = label('?', 0.08, { color: '#a8321f' });
-  q.pos = [-0.5, 0.2, 0.37]; s.root.add(q);
-  s.cam = path([[0, [-0.2, 0.25, 0.95], [-0.38, 0.07, 0.3], 40], [1, [-0.28, 0.14, 0.78], [-0.4, 0.07, 0.33], 34]]);
-  s.tick = (u) => { T.set(u, 'empty'); q.visible = u > 0.5; q.pos[1] = 0.2 + 0.01 * Math.sin(u * 20); };
+  const s = stage('cold'), T = task(s.root);
+  const blind = calloutCard('BLIND TO BOWL', '', { accent: '#a8321f', badge: '2-BIT', w: 0.38, h: 0.074, cw: 460 });
+  s.root.add(blind);
+  s.cam = path([[0, [-0.18, 0.28, 1.02], [-0.36, 0.08, 0.28], 40], [1, [-0.26, 0.18, 0.86], [-0.38, 0.08, 0.31], 36]]);
+  s.tick = (u) => {
+    T.set(u, 'empty');
+    const a = smooth(seg(u, 0.45, 0.60));
+    blind.visible = a > 0.01;
+    blind.pos = [-0.58, 0.22 + 0.006 * Math.sin(u * 14), 0.34];
+    blind.scale = [a, a, 1];
+  };
   return s;
 }
-export const B = { 4: [[1, a4]], 5: [[0.6, a5a], [0.4, a5b]], 6: [[0.65, a6a], [0.35, a6b]] };
+export const B = { 4: [[1, a4]], 5: [[1, a5]], 6: [[0.65, a6a], [0.35, a6b]] };

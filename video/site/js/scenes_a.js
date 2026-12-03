@@ -127,8 +127,9 @@ function a3a() { // image + instruction in, seven moves out, step counter
   s.cam = path([[0, [0.0, 0.35, 1.35], [0.0, 0.17, 0.0], 38], [1, [0.2, 0.45, 1.35], [0.25, 0.15, 0.05], 38]]);
   s.tick = (u) => {
     const pin = seg(u, 0.05, 0.3);
-    pol.pos = [lerp(-0.3, -0.02, pin), lerp(0.2, 0.2, pin), lerp(0.2, 0.02, pin)]; pol.scale = [0.14 * 300 / 360 * (1 - 0.1 * pin), 0.14 * (1 - 0.1 * pin), 0.003]; pol.visible = pin < 1;
-    const sin = seg(u, 0.12, 0.35); strip.pos = [lerp(-0.45, 0.0, sin), lerp(0.1, 0.25, sin), lerp(0.25, 0.0, sin)]; strip.visible = sin < 1;
+    // Polaroid camera frame feeds into VISION (bottom white floor); text instruction feeds into EMBEDDINGS (2nd floor).
+    pol.pos = [lerp(-0.30, 0.02, pin), lerp(0.18, 0.036, pin), lerp(0.22, 0.01, pin)]; pol.scale = [0.14 * 300 / 360 * (1 - 0.15 * pin), 0.14 * (1 - 0.15 * pin), 0.003]; pol.visible = pin < 1;
+    const sin = seg(u, 0.12, 0.35); strip.pos = [lerp(-0.45, 0.02, sin), lerp(0.14, 0.092, sin), lerp(0.26, 0.01, sin)]; strip.visible = sin < 1;
     cards.forEach((c, i) => {
       const a = seg(u, 0.38 + i * 0.035, 0.46 + i * 0.035), x = 0.3 + i * 0.075;
       c.visible = a > 0; c.pos = [lerp(0.12, x, a), lerp(0.4, 0.052, a) + Math.sin(a * Math.PI) * 0.15, lerp(-0.1, 0.28, a)]; c.rot = quat.euler(0, 0, (1 - a) * 0.4);

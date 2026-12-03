@@ -26,13 +26,18 @@ export function pegboard(ok, title, sub) {
   return g;
 }
 
-// Kitchen scale with a changeable display. read(text, tone).
+// Kitchen scale with a high-res IBM Plex Mono LCD display. read(text, ok).
 export function kitchenScale(title) {
-  const g = new Node(), cv = cvs(256, 96), x = cv.getContext('2d');
-  g.add(box(0.26, 0.04, 0.17, 'kraft_dark', 0, 0.02, 0), box(0.22, 0.008, 0.14, 'chip', 0, 0.044, 0), label(title, 0.022, { font: 'stencil', flat: true }).at(0, 0.008, 0.14));
-  const d = upright(cv, 0.12, 0.045); d.pos = [0, 0.022, 0.0855]; d.rot = quat.euler(0, 0, 0); g.add(d);
+  const g = new Node(), cv = cvs(512, 192), x = cv.getContext('2d');
+  g.add(box(0.26, 0.04, 0.17, 'kraft_dark', 0, 0.02, 0), box(0.22, 0.008, 0.14, 'chip', 0, 0.044, 0));
+  const d = upright(cv, 0.14, 0.052); d.pos = [0, 0.022, 0.086]; d.rot = quat.euler(0, 0, 0); g.add(d);
   g.read = (text, ok = true) => {
-    x.fillStyle = '#26301f'; x.fillRect(0, 0, 256, 96); x.fillStyle = ok ? '#bfe3a0' : '#f08a6a'; x.font = 'bold 64px "Courier New",monospace'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(text, 128, 50);
+    x.fillStyle = '#141a15'; x.fillRect(0, 0, 512, 192);
+    x.strokeStyle = 'rgba(255,255,255,0.14)'; x.lineWidth = 4; x.strokeRect(4, 4, 504, 184);
+    x.fillStyle = 'rgba(250,247,240,0.58)'; x.font = '600 26px "IBM Plex Mono",monospace'; x.textAlign = 'center'; x.textBaseline = 'middle';
+    x.fillText(title, 256, 36);
+    x.fillStyle = ok ? '#8ef5b4' : '#ff7b6b'; x.font = '700 94px "IBM Plex Mono",monospace';
+    x.fillText(text, 256, 126);
     cv._dirty = true;
   };
   g.read('0.00 GB');
