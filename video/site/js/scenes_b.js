@@ -129,89 +129,144 @@ function a4() { // One continuous take: explode tower with crisp overlay callout
 }
 
 const SPEC = (k) => [['VISION', 0.41, 'white'], ['EMB', 0.31, 'kraft_dark'], ['DECODER', 1.41, 'kraft', k], ['ACTION', 0.16, 'orange']];
-function a5() { // One continuous 3Blue1Brown-style take: towers compress 16->8->4->3->2 bits in sequence while success bars + cliff curve rise behind them.
+function a5() { // 3B1B + Bobby Broccoli physical cliff: 4 towers stand on their own success-rate pedestals (level 81% plateau) -> 2-bit pedestal collapses to 20% cliff
   const s = stage('warm');
-  const xs = [-0.72, -0.24, 0.24, 0.72], zTw = 0.04, zBar = -0.24;
+  const xs = [-0.72, -0.24, 0.24, 0.72], z0 = -0.02;
+  const H_PER_PCT = 0.0034; // 81% = 0.275m, 80% = 0.272m, 20% = 0.068m
+  const platY = (v) => 0.008 + v * H_PER_PCT;
+
   const cfgs = [
-    { bit: '8-BIT', sub: '', k: 0.50, val: 81, tComp: 0.22, tBar: 0.36, accent: '#2d6a68', score: '81/100', note: '' },
-    { bit: '4-BIT', sub: '', k: 0.25, val: 81, tComp: 0.49, tBar: 0.52, accent: '#2d6a68', score: '81/100', note: '' },
-    { bit: '3-BIT', sub: '', k: 0.19, val: 80, tComp: 0.58, tBar: 0.61, accent: '#2d6a68', score: '80/100', note: '' },
-    { bit: '2-BIT', sub: '', k: 0.10, val: 20, tComp: 0.68, tBar: 0.73, accent: '#a8321f', score: '20/100', note: 'CLIFF' },
+    { bit: '8-BIT', k: 0.50, val: 81, tComp: 0.23, tScore: 0.35, accent: '#2d6a68', score: '81/100', note: '' },
+    { bit: '4-BIT', k: 0.25, val: 81, tComp: 0.48, tScore: 0.52, accent: '#2d6a68', score: '81/100', note: '' },
+    { bit: '3-BIT', k: 0.19, val: 80, tComp: 0.57, tScore: 0.61, accent: '#2d6a68', score: '80/100', note: '' },
+    { bit: '2-BIT', k: 0.10, val: 20, tComp: 0.67, tScore: 0.78, accent: '#a8321f', score: '20/100', note: 'CLIFF' },
   ];
+
+  // Subtle horizontal reference guides at 80% plateau and 20% cliff floor
+  const ref80 = box(1.92, 0.0025, 0.0025, [0.35, 0.62, 0.60, 0.45], 0, platY(80), -0.18); ref80.overlay = true; ref80.shadow = false;
+  const ref20 = box(1.92, 0.0025, 0.0025, [0.78, 0.25, 0.20, 0.45], 0, platY(20), -0.18); ref20.overlay = true; ref20.shadow = false;
+  s.root.add(ref80, ref20);
+
   const baseDecH = floorH(1.41, 1);
   const items = cfgs.map((c, i) => {
-    const t = stack(xs[i], SPEC(1), 0.22, 0.18); t.pos = [xs[i], 0.006, zTw];
-    const bar = box(0.15, 1, 0.11, i === 3 ? 'red' : 'teal', xs[i], 0.006, zBar);
-    const bitCard = calloutCard(c.bit, c.sub, { accent: c.accent, w: 0.25, h: 0.072, cw: 300 });
+    const t = stack(xs[i], SPEC(1), 0.20, 0.16);
+    const bar = box(0.24, 1, 0.20, 'teal', xs[i], 0.008, z0);
+    const cap = box(0.26, 0.008, 0.22, 'chip', xs[i], 0.008, z0);
+    const bitCard = calloutCard(c.bit, '', { accent: c.accent, w: 0.24, h: 0.064, cw: 280 });
     const scoreCard = calloutCard(c.score, c.note, { accent: c.accent, w: 0.28, h: 0.078, cw: 320 });
-    const node = cyl(0.014, 0.008, i === 3 ? 'red' : 'teal', 0, 0, 0); node.rot = quat.euler(Math.PI / 2, 0, 0); node.overlay = true; node.shadow = false;
-    s.root.add(t, bar, bitCard, scoreCard, node);
-    return { c, t, bar, bitCard, scoreCard, node };
+    const node = cyl(0.013, 0.008, i === 3 ? 'red' : 'teal', 0, 0, 0); node.rot = quat.euler(Math.PI / 2, 0, 0); node.overlay = true; node.shadow = false;
+    s.root.add(bar, cap, t, bitCard, scoreCard, node);
+    return { c, t, bar, cap, bitCard, scoreCard, node };
   });
-  // Connecting 3Blue1Brown cliff curve segments between consecutive bar tops (overlay pass)
+
+  // Self-drawing overlay cliff curve across the front edge of the pedestal tops
   const segs = [0, 1, 2].map((i) => {
     const r = rod([0, 0, 0], [0, 1, 0], 0.0055, i === 2 ? 'red' : 'teal'); r.overlay = true; r.shadow = false;
     s.root.add(r); return r;
   });
-  const header = calloutCard('DECODER', '', { accent: '#2d6a68', badge: '16 → 2 BIT', w: 0.56, h: 0.076, cw: 560 });
+  const header = calloutCard('DECODER', '', { accent: '#2d6a68', badge: '16 TO 2 BIT', w: 0.54, h: 0.072, cw: 560 });
   s.root.add(header);
 
+  // Dynamic Bobby Broccoli tracking camera: starts on 8-bit, glides along the level plateau, pulls back for the 2-bit cliff plunge
   s.cam = path([
-    [0.00, [-0.14, 0.34, 1.58], [-0.08, 0.18, -0.04], 38],
-    [0.36, [-0.04, 0.40, 1.88], [-0.02, 0.22, -0.06], 38],
-    [0.70, [0.02, 0.46, 2.08], [0.00, 0.25, -0.06], 38],
-    [1.00, [0.08, 0.48, 2.12], [0.02, 0.24, -0.06], 37],
+    [0.00, [-0.36, 0.44, 1.56], [-0.30, 0.30, z0], 38],
+    [0.36, [-0.14, 0.46, 1.72], [-0.10, 0.31, z0], 38],
+    [0.64, [0.08, 0.48, 1.92], [0.04, 0.30, z0], 38],
+    [0.84, [0.04, 0.46, 2.12], [0.00, 0.27, z0], 38],
+    [1.00, [0.02, 0.45, 2.16], [0.00, 0.27, z0], 38],
   ]);
 
-  const barY = (v) => 0.006 + v * 0.0052;
-  s.tick = (u) => {
+  s.tick = (u, tTime, cam) => {
+    const ct = cam(u).target;
+    s.shadowCenter = [ct[0], 0, ct[2]];
+
     const headA = smooth(seg(u, 0.04, 0.14));
     header.visible = headA > 0.01;
-    header.pos = [-0.34, 0.63, zBar + 0.08]; header.scale = [headA, headA, 1];
+    header.pos = [-0.30, 0.64, z0]; header.scale = [headA, headA, 1];
+
+    const refA = smooth(seg(u, 0.14, 0.26));
+    ref80.visible = refA > 0.01; ref80.scale = [1.92 * refA, 0.0025, 0.0025];
+    const ref20A = smooth(seg(u, 0.72, 0.80));
+    ref20.visible = ref20A > 0.01; ref20.scale = [1.92 * ref20A, 0.0025, 0.0025];
 
     const pts = [];
-    items.forEach(({ c, t, bar, bitCard, scoreCard, node }, i) => {
-      // Compress decoder floor from 16-bit (1.0) down to target precision k on narration cue.
-      const comp = smooth(seg(u, c.tComp, c.tComp + 0.10));
+    items.forEach(({ c, t, bar, cap, bitCard, scoreCard, node }, i) => {
+      // 1. Compress decoder floor from 16-bit (1.0) down to target precision k with squash-and-stretch stamp impulse
+      const comp = smooth(seg(u, c.tComp, c.tComp + 0.085));
       const k = lerp(1, c.k, comp);
-      const dec = t.floors[2], act = t.floors[3];
-      const decH = baseDecH * k;
-      dec.kids[0].scale[1] = decH; dec.kids[0].pos[1] = decH / 2; dec.kids[1].pos[1] = decH + 0.002;
-      act.pos = [0, dec.base + decH + 0.004, 0]; act.rot = quat.id();
-      t.rot = quat.id(); t.pos[0] = xs[i];
+      const stampPost = clamp((u - (c.tComp + 0.085)) / 0.06);
+      const stampSq = stampPost > 0 && stampPost < 1 ? Math.sin(stampPost * Math.PI * 2.5) * Math.exp(-stampPost * 5.5) : 0;
 
-      // 2-bit tower buckles & sags after compression.
-      if (i === 3) {
-        const sag = smooth(seg(u, 0.74, 0.90));
-        act.rot = quat.euler(0, 0, -sag * 0.36);
-        act.pos = [sag * 0.04, dec.base + decH + 0.004 - sag * 0.012, 0];
-        t.rot = quat.euler(0, 0, -sag * 0.08);
+      const dec = t.floors[2], act = t.floors[3];
+      const decH = Math.max(0.010, baseDecH * k);
+      dec.kids[0].scale = [0.20 * (1 + Math.max(0, stampSq) * 0.08), decH, 0.16 * (1 + Math.max(0, stampSq) * 0.08)];
+      dec.kids[0].pos[1] = decH / 2;
+      dec.kids[1].pos[1] = decH + 0.002;
+      act.pos = [0, dec.base + decH + 0.004, 0];
+      act.rot = quat.id();
+
+      // 2. Pedestal height: all 4 start at healthy 81% plateau; 3-bit dips 1%; 2-bit collapses violently down the cliff at u = 0.72..0.81
+      let pct = 81;
+      let bounceY = 0;
+      if (i === 2) {
+        pct = lerp(81, 80, smooth(seg(u, c.tComp + 0.06, c.tComp + 0.12)));
+      } else if (i === 3) {
+        const rawDrop = clamp((u - 0.72) / 0.085);
+        const drop = rawDrop * rawDrop; // gravity-accelerated cliff plunge
+        pct = lerp(81, 20, drop);
+        const postDrop = clamp((u - 0.805) / 0.065);
+        if (postDrop > 0 && postDrop < 1) {
+          bounceY = Math.abs(Math.sin(postDrop * Math.PI * 2)) * Math.exp(-postDrop * 5.0) * 0.018;
+        }
+        // Shift 2-bit pedestal and decoder floor color from teal/kraft to crimson red as the cliff gives way
+        const redMix = smooth(seg(u, 0.70, 0.76));
+        bar.color = [lerp(C.teal[0], C.red[0], redMix), lerp(C.teal[1], C.red[1], redMix), lerp(C.teal[2], C.red[2], redMix), 1];
+        dec.kids[0].color = [lerp(C.kraft[0], C.red[0], redMix), lerp(C.kraft[1], C.red[1], redMix), lerp(C.kraft[2], C.red[2], redMix), 1];
       }
 
-      // Crisp archival bit badge floating cleanly below each tower base (overlay pass, zero floor clipping).
-      const bitA = smooth(seg(u, c.tComp - 0.03, c.tComp + 0.05));
+      const recoil = stampPost > 0 && stampPost < 1 ? -Math.sin(stampPost * Math.PI) * Math.exp(-stampPost * 4.5) * 0.007 : 0;
+      const barH = Math.max(0.012, pct * H_PER_PCT + recoil);
+      bar.scale = [0.24, barH, 0.20];
+      bar.pos = [xs[i], 0.008 + barH / 2, z0];
+      const topY = 0.008 + barH + 0.008;
+      cap.pos = [xs[i], 0.008 + barH + 0.004, z0];
+
+      // Tower stands cleanly on top of its pedestal cap
+      t.pos = [xs[i], topY + 0.002 + bounceY, z0];
+      t.rot = quat.id();
+
+      // On 2-bit cliff impact, the top Action Head shears off and tilts dramatically while the tower leans
+      if (i === 3) {
+        const tumble = smooth(seg(u, 0.79, 0.90));
+        t.rot = quat.euler(0, 0, -tumble * 0.09);
+        act.rot = quat.euler(0.12 * tumble, 0.15 * tumble, -tumble * 0.62);
+        act.pos = [tumble * 0.085, dec.base + decH + 0.004 - tumble * 0.035, tumble * 0.02];
+      }
+
+      const towerTopY = topY + dec.base + decH + floorH(0.16, 1) + 0.02;
+
+      // Bit label at base of each pedestal
+      const bitA = smooth(seg(u, c.tComp - 0.04, c.tComp + 0.04));
       bitCard.visible = bitA > 0.01;
-      bitCard.pos = [xs[i] - 0.125, -0.025, zTw + 0.16]; bitCard.scale = [bitA, bitA, 1];
+      bitCard.pos = [xs[i] - 0.12, -0.022, z0 + 0.18]; bitCard.scale = [bitA, bitA, 1];
 
-      // Success bar rises behind the tower.
-      const bA = smooth(seg(u, c.tBar, c.tBar + 0.10));
-      const h = Math.max(0.001, c.val * 0.0052 * bA);
-      bar.visible = bA > 0.01;
-      bar.scale = [0.15, h, 0.11]; bar.pos = [xs[i], 0.006 + h / 2, zBar];
+      // Plateau/cliff curve node on the front edge of the pedestal cap
+      const nA = smooth(seg(u, c.tScore - 0.04, c.tScore + 0.04));
+      const pt = [xs[i], topY, z0 + 0.115];
+      pts.push({ pt, a: nA });
+      node.visible = nA > 0.02;
+      node.pos = pt; node.scale = [0.013 * nA, 0.008 * nA, 0.013 * nA];
 
-      const topY = 0.006 + h;
-      const pt = [xs[i], topY, zBar + 0.07]; pts.push({ pt, a: bA });
-      node.visible = bA > 0.05; node.pos = pt; node.scale = [0.014 * bA, 0.008 * bA, 0.014 * bA];
-
-      const scA = smooth(seg(u, c.tBar + 0.04, c.tBar + 0.12));
+      // Score callout floats cleanly above the tower (for 2-bit, sits in open space right above the plunged tower)
+      const scA = smooth(seg(u, c.tScore, c.tScore + 0.08));
       scoreCard.visible = scA > 0.01;
-      scoreCard.pos = [xs[i] - 0.14, (i === 3 ? Math.max(barY(c.val) + 0.12, 0.25) : barY(c.val) + 0.075), zBar + 0.09];
+      scoreCard.pos = [xs[i] - 0.135, i === 3 ? topY + 0.25 : towerTopY + 0.045, z0 + 0.06];
       scoreCard.scale = [scA, scA, 1];
     });
 
-    // Connect bar tops with crisp overlay cliff segments.
+    // Connect pedestal tops with the crisp 3B1B plateau-to-cliff overlay curve
     segs.forEach((r, i) => {
-      const a = smooth(seg(u, cfgs[i + 1].tBar + 0.02, cfgs[i + 1].tBar + 0.11));
+      const a = smooth(seg(u, cfgs[i + 1].tScore - 0.02, cfgs[i + 1].tScore + 0.07));
       r.visible = a > 0.01;
       if (!r.visible) return;
       const p0 = pts[i].pt, p1 = [lerp(p0[0], pts[i + 1].pt[0], a), lerp(p0[1], pts[i + 1].pt[1], a), lerp(p0[2], pts[i + 1].pt[2], a)];
@@ -221,7 +276,7 @@ function a5() { // One continuous 3Blue1Brown-style take: towers compress 16->8-
       r.scale = [0.0055, len, 0.0055];
     });
   };
-  return s;
+  s.shadowRadius = 2.4; return s;
 }
 
 function a6() { // Continuous Bobby Broccoli canvas: WORDS vs PICTURE belts (rear) -> self-drawing red line -> swoop forward to blind arm closing on air

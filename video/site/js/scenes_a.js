@@ -23,40 +23,53 @@ function a1() {
     cModel.visible = mA > 0.01; cModel.pos = [LAYOUT.tower[0] - 0.18, 0.44, LAYOUT.tower[2]]; cModel.scale = [mA, mA, 1];
     const bA = smooth(seg(u, 0.52, 0.60)) * (1 - smooth(seg(u, 0.70, 0.75)));
     cBench.visible = bA > 0.01; cBench.pos = [-0.26, 0.32, 0.10]; cBench.scale = [bA, bA, 1];
+    // Cohesive, juicy stack hoist: crouch anticipation -> whole stack arcs cleanly over the rim -> heavy gravity slam -> accordion squash + double flap bonk.
+    const ant = u > 0.745 && u < 0.775 ? Math.sin(((u - 0.745) / 0.030) * Math.PI) : 0;
+    const up = smooth(seg(u, 0.770, 0.822));
+    const across = smooth(seg(u, 0.786, 0.858));
+    const rawDn = clamp((u - 0.858) / 0.032);
+    const down = rawDn * rawDn; // gravity-accelerated slam into the box
+    const tLand = 0.890;
+    const arc = Math.sin(across * Math.PI);
+    const launchStretch = u > 0.770 && u < 0.805 ? Math.sin(((u - 0.770) / 0.035) * Math.PI) : 0;
     let thud = 0;
+
+    // Accumulate compressed floor heights so the stack stays tightly seated (zero gaps or mid-air floating).
+    let yAcc = 0;
     tw.floors.forEach((f, i) => {
-      const k = n - 1 - i;
-      const tUp = 0.75 + k * 0.011, tAc = 0.805 + k * 0.011, tDn = 0.895 + i * 0.011, tLand = tDn + 0.028;
-      const up = seg(u, tUp, tAc);
-      const across = seg(u, tAc, tAc + 0.062);
-      const rawDn = clamp((u - tDn) / 0.028);
-      const down = rawDn * rawDn; // gravity-accelerated drop
-      const post = u > tLand ? clamp((u - tLand) / 0.04) : 0;
-      const bounce = post > 0 ? Math.abs(Math.sin(post * Math.PI * 2)) * Math.exp(-post * 4.5) * 0.013 : 0;
-      const sq = post > 0 ? Math.sin(post * Math.PI * 2.5) * Math.exp(-post * 5.5) : 0;
-      const ant = u > tUp - 0.018 && u < tUp ? Math.sin(((u - (tUp - 0.018)) / 0.018) * Math.PI) : 0;
-      const arc = Math.sin(across * Math.PI);
-      const yOff = liftH * up + 0.036 * arc - (liftH - 0.006) * down + bounce;
-      const zArc = (i - 2) * 0.008 * arc;
-      const roll = -0.13 * arc + 0.045 * ant + sq * 0.035 * (i % 2 ? 1 : -1);
-      const yaw = (i - 2) * 0.04 * arc;
-      f.pos = [dx * across, f.base + yOff, dz * across + zArc];
-      f.rot = quat.euler(0, yaw, roll);
-      const sXZ = 1 + Math.max(0, sq) * 0.055 - Math.max(0, -sq) * 0.02 + ant * 0.03;
-      const sY = 1 - Math.max(0, sq) * 0.09 + Math.max(0, -sq) * 0.03 - ant * 0.05;
+      const lag = i * 0.004;
+      const post = u > tLand + lag ? clamp((u - (tLand + lag)) / 0.055) : 0;
+      const bounce = post > 0 ? Math.abs(Math.sin(post * Math.PI * 2.0)) * Math.exp(-post * 5.0) * (0.011 + i * 0.002) : 0;
+      const sq = post > 0 ? Math.sin(post * Math.PI * 2.5) * Math.exp(-post * 5.2) : 0;
+
+      // Subtle cohesive squash/stretch that ripples up the stack on anticipation, launch, and impact
+      const sY = 1 - ant * 0.08 + launchStretch * 0.045 - sq * (0.11 - i * 0.010);
+      const sXZ = 1 + ant * 0.045 - launchStretch * 0.02 + sq * (0.065 - i * 0.006);
+
+      // Tiny inertial shear on upper floors during the swing so it reads like a heavy physical stack
+      const shearX = -0.012 * arc * (i / (n - 1));
+      const yOff = 0.008 + liftH * up + 0.022 * arc - (liftH - 0.004) * down + bounce;
+      const roll = -0.10 * arc + 0.035 * ant + sq * 0.028 * (i % 2 ? 1 : -1);
+
+      f.pos = [dx * across + shearX, yAcc + yOff, dz * across];
+      f.rot = quat.euler(0, 0, roll);
       f.scale = [sXZ, sY, sXZ];
-      if (post > 0) thud += Math.sin(post * Math.PI) * Math.exp(-post * 4.5) * (0.55 + f.b * 0.4);
+      yAcc += (f.h + 0.004) * sY;
+      if (post > 0) thud += Math.sin(post * Math.PI) * Math.exp(-post * 4.5) * (0.35 + f.b * 0.35);
     });
-    // Box reacts: flaps flare open to receive the stack, recoil on each thump, then try to close and bonk off the overflow.
-    const flare = seg(u, 0.78, 0.85) * (1 - seg(u, 0.955, 0.972));
-    const bonkT = clamp((u - 0.968) / 0.032);
-    const bonk = bonkT > 0 ? Math.sin(bonkT * Math.PI) * Math.exp(-bonkT * 1.4) : 0;
-    const flutter = thud * 0.14;
-    bx.scale = [1 + thud * 0.035, 1 - thud * 0.045, 1 + thud * 0.035];
-    bx.flaps[0].rot = quat.euler(-0.84 - flare * 0.35 - flutter + bonk * 0.35, 0, 0);
-    bx.flaps[1].rot = quat.euler(0, 0, 1.2 + flare * 0.28 + flutter - bonk * 1.02);
-    bx.flaps[2].rot = quat.euler(0, 0, -0.6 - flare * 0.55 - flutter + bonk * 0.45);
-    if (bx.flaps[3]) bx.flaps[3].rot = quat.euler(1.08 + flare * 0.28 + flutter - bonk * 0.35, 0, 0);
+
+    // Box reacts: flaps flare open to receive the stack, recoil heavily on slam, then try to close twice and bonk off the overflowing top.
+    const flare = smooth(seg(u, 0.77, 0.83)) * (1 - smooth(seg(u, 0.895, 0.915)));
+    const b1 = clamp((u - 0.912) / 0.038);
+    const b2 = clamp((u - 0.956) / 0.038);
+    const bonk = (b1 > 0 && b1 < 1 ? Math.sin(b1 * Math.PI) * Math.exp(-b1 * 1.2) : 0)
+      + (b2 > 0 && b2 < 1 ? Math.sin(b2 * Math.PI) * Math.exp(-b2 * 1.4) * 0.82 : 0);
+    const flutter = Math.min(1.2, thud) * 0.18;
+    bx.scale = [1 + Math.min(1.2, thud) * 0.055, 1 - Math.min(1.2, thud) * 0.065, 1 + Math.min(1.2, thud) * 0.055];
+    bx.flaps[0].rot = quat.euler(-0.84 - flare * 0.36 - flutter + bonk * 0.42, 0, 0);
+    bx.flaps[1].rot = quat.euler(0, 0, 1.2 + flare * 0.30 + flutter - bonk * 1.08);
+    bx.flaps[2].rot = quat.euler(0, 0, -0.6 - flare * 0.56 - flutter + bonk * 0.52);
+    if (bx.flaps[3]) bx.flaps[3].rot = quat.euler(1.08 + flare * 0.30 + flutter - bonk * 0.42, 0, 0);
   };
   s.shadowRadius = 2.2; return s;
 }
@@ -92,8 +105,8 @@ function a2() { // Continuous Bobby Broccoli canvas: thermal receipt on left -> 
     [0.45, [-0.10, 0.40, 1.30], [-0.10, 0.10, 0.10], 36],
     [0.64, [-0.04, 0.48, 1.36], [-0.04, 0.10, -0.18], 37],
     [0.78, [-0.06, 0.54, 1.32], [-0.08, 0.08, -0.32], 37],
-    [0.90, [0.08, 0.42, 1.24], [0.16, 0.18, -0.08], 36],
-    [1.00, [0.12, 0.40, 1.18], [0.18, 0.19, -0.08], 36],
+    [0.90, [0.08, 0.38, 1.24], [0.10, 0.18, -0.06], 37],
+    [1.00, [0.06, 0.36, 1.24], [0.06, 0.17, -0.04], 37],
   ]);
 
   s.tick = (u, t, cam) => {
@@ -141,7 +154,7 @@ function a2() { // Continuous Bobby Broccoli canvas: thermal receipt on left -> 
       small.pos = [lerp(1.42, 0.25, sw), 0.008, lerp(0.24, -0.10, sw)];
     } else {
       small.pos = [lerp(0.25, 1.46, smOut), 0.008, lerp(-0.10, 0.30, Math.sin(smOut * Math.PI * 0.5))];
-      big.pos = [lerp(1.42, 0.22, bgIn), 0.008, lerp(-0.34, -0.10, bgIn)];
+      big.pos = [lerp(1.42, 0.20, bgIn), 0.008, lerp(-0.34, -0.10, bgIn)];
     }
     small.visible = smOut < 0.99; big.visible = true;
     T.set(clamp((u - 0.49) / 0.22), 'drop');
@@ -153,7 +166,7 @@ function a2() { // Continuous Bobby Broccoli canvas: thermal receipt on left -> 
     p2.pos = [0.06, 0, lerp(-0.95, -0.44, pA)];
     p1.set(seg(u, 0.62, 0.72)); p2.set(seg(u, 0.68, 0.78));
 
-    const rA = smooth(seg(u, 0.88, 0.95));
+    const rA = smooth(seg(u, 0.86, 0.92)) * (1 - smooth(seg(u, 0.95, 1.00)));
     cRule.visible = rA > 0.01;
     cRule.pos = [-0.46, 0.26, -0.02];
     cRule.scale = [rA, rA, 1];
@@ -161,47 +174,24 @@ function a2() { // Continuous Bobby Broccoli canvas: thermal receipt on left -> 
   s.shadowRadius = 2.4; return s;
 }
 
-function a3() { // Truman Show reveal: cozy 3-wall studio flat encloses hero table -> walls tip flat on cue (1:20) -> camera zooms up & back over 500 tables
-  const s = stage('warm', { w: 12, d: 11, mat: false, props: false });
-  const zH = 3.55;
+function a3() { // Seamless match-cut from Beat 2 -> studio backdrop lowers into floor -> 500-table warehouse reveal -> dive back onto hero tower (match-cut to Beat 4)
+  const s = stage('warm', { w: 56, d: 42, wall: false, mat: false, props: false });
 
-  // Real cutting-mat texture pad under the hero table so 1:05-1:19 matches the Beats 1-2 workshop identically
-  const heroMat = box(2.20, 0.006, 1.12, [1, 1, 1, 1], 0.10, 0.003, zH);
-  heroMat.tex = cuttingMatTex(1024, 540); heroMat.mode = 1; heroMat.mat = [0.8, 0, 0];
-  s.root.add(heroMat);
+  // Single wide dark-slate pegboard studio backdrop parked cleanly in the aisle (z = -0.82) behind row 10.
+  // At u=0 (fov 37, z=1.24) neighboring columns are outside the frustum, so no fake side walls are needed.
+  const scrim = new Node();
+  const scrimFace = box(7.2, 2.8, 0.014, [1, 1, 1, 1], 0, 1.4, 0);
+  scrimFace.tex = pegboardTex(2048, 640); scrimFace.mode = 1; scrimFace.mat = [0.9, 0, 0]; scrimFace.shadow = false;
+  scrim.add(scrimFace);
+  scrim.pos = [0.06, 0.0, -0.82];
 
-  // Helper: hinged cardboard studio flat with dark pegboard front + raw kraft cross-bracing on the back
-  const wallTex = pegboardTex(1024, 384);
-  const studioFlat = (W, H, notes = []) => {
-    const piv = new Node();
-    const front = box(W, H, 0.010, [1, 1, 1, 1], 0, H / 2, 0.005);
-    front.tex = wallTex; front.mode = 1; front.mat = [0.9, 0, 0]; front.shadow = true;
-    const back = box(W, H, 0.008, 'kraft_dark', 0, H / 2, -0.004);
-    // Wooden studio-flat framing battens on the back (visible once the wall falls flat)
-    const railT = box(W, 0.045, 0.016, 'kraft', 0, H - 0.025, -0.014);
-    const railB = box(W, 0.045, 0.016, 'kraft', 0, 0.025, -0.014);
-    const railM = box(W, 0.036, 0.014, 'kraft', 0, H * 0.5, -0.013);
-    const stileL = box(0.045, H, 0.016, 'kraft', -W / 2 + 0.025, H / 2, -0.014);
-    const stileR = box(0.045, H, 0.016, 'kraft', W / 2 - 0.025, H / 2, -0.014);
-    const stileC = box(0.036, H, 0.014, 'kraft', 0, H / 2, -0.013);
-    piv.add(front, back, railT, railB, railM, stileL, stileR, stileC);
-    for (const [nx, ny, colHex] of notes) {
-      const st = box(0.095, 0.095, 0.002, colHex, nx, ny, 0.012);
-      st.shadow = false;
-      piv.add(st);
-    }
-    return piv;
-  };
+  // Full 1:1 500-table warehouse centered on hero cell #262 (row 10, col 12)
+  const heroIdx = 10 * 25 + 12;
+  const f = field({ cols: 25, rows: 20, cellX: 1.72, cellZ: 1.56, scale: 1.0, skipHero: heroIdx });
 
-  // Back flat at z = 3.02 (H = 0.96 -> when tipped flat to -z, lands cleanly at z = 2.06, 7 cm clear of 500-table grid at z = 1.99)
-  const backWall = studioFlat(2.64, 0.96, [[-0.68, 0.58, [0.96, 0.83, 0.37, 1]], [-0.46, 0.48, [0.95, 0.65, 0.72, 1]], [0.58, 0.56, [0.62, 0.85, 0.80, 1]]]);
-  backWall.pos = [0.10, 0.010, 3.02];
-  // Left & right side flats enclose the camera edges during 1:05-1:19, then fall outward to the sides
-  const leftWall = studioFlat(1.06, 0.96);
-  leftWall.pos = [-1.22, 0.010, 3.55];
-  const rightWall = studioFlat(1.06, 0.96);
-  rightWall.pos = [1.42, 0.010, 3.55];
-
+  // Hero claw, bowl, plate, and model tower sit flush on cell #262's cutting mat (y = 0.056)
+  const heroGrp = new Node(); heroGrp.pos = [0, 0.056, 0];
+  const T = task(heroGrp, { at: [0, 0, 0] });
   const tw = tower(), pol = polaroid(0.13);
   const tcv = cvs(420, 128), tx = tcv.getContext('2d');
   tx.fillStyle = '#f5f1e6'; tx.fillRect(0, 0, 420, 128);
@@ -213,19 +203,17 @@ function a3() { // Truman Show reveal: cozy 3-wall studio flat encloses hero tab
   const ticket = new Node(box(1, 1, 1, 'white').mesh, [1, 1, 1, 1]);
   ticket.tex = tcv; ticket.mode = 1;
 
-  const T = task(s.root, { at: [0, 0, zH] });
-  tw.pos = [0.20, 0.008, zH - 0.10];
+  tw.pos = [0.20, 0.0, -0.10];
   const cards = Array.from({ length: 7 }, (_, i) => moveCard(i, [Math.cos(i * 0.9), Math.sin(i * 1.3), 0.4 + 0.1 * i % 1.1]));
   const ctr = cvs(256, 120), cx = ctr.getContext('2d'), cn = box(0.2, 0.12, 0.04, 'kraft_dark'), cd = new Node(cn.mesh, [1, 1, 1, 1]);
   cd.tex = ctr; cd.mode = 1; cd.scale = [0.17, 0.08, 0.004]; cd.pos = [0, 0.065, 0.021];
-  cn.pos = [0.64, 0.068, zH + 0.15]; cn.add(cd);
+  cn.pos = [0.58, 0.060, 0.15]; cn.add(cd);
+  heroGrp.add(tw, pol, ticket, ...cards, cn);
 
-  // 500-table instanced field hidden behind the studio flat until the walls drop at 1:20
-  const f = field();
-  const cBar = calloutCard('500 POSITIONS', '', { accent: '#a8321f', badge: '25 MISSES', w: 0.85, h: 0.155, cw: 620 });
+  const cBar = calloutCard('500 POSITIONS', '', { accent: '#a8321f', badge: '25 MISSES', w: 5.8, h: 1.05, cw: 620 });
 
-  s.root.add(backWall, leftWall, rightWall, tw, pol, ticket, ...cards, cn, f, cBar);
-  s.fog = 0.005;
+  s.root.add(f, heroGrp, scrim, cBar);
+  s.fog = 0.0004;
 
   let last = -1;
   const draw = (n) => {
@@ -237,68 +225,61 @@ function a3() { // Truman Show reveal: cozy 3-wall studio flat encloses hero tab
     ctr._dirty = true;
   };
 
-  // Gravity fall with damped cardboard thud bounce (returns 0..1 tilt factor)
-  const dropCurve = (u, t0, t1) => {
-    const raw = clamp((u - t0) / (t1 - t0));
-    if (raw <= 0) return 0;
-    if (raw < 1) return raw * raw;
-    const post = clamp((u - t1) / 0.055);
-    const bounce = post < 1 ? Math.abs(Math.sin(post * Math.PI * 2)) * Math.exp(-post * 5.0) * 0.075 : 0;
-    return 1 - bounce;
-  };
-
+  // u=0.00 matches Beat 2's ending pose (+0.050 y-offset for cell #262 mat); u=1.00 matches Beat 4's opening tower pose exactly.
   s.cam = path([
-    [0.00, [0.02, 0.34, zH + 1.32], [0.06, 0.16, zH - 0.02], 37],
-    [0.41, [0.16, 0.38, zH + 1.28], [0.18, 0.16, zH - 0.02], 37],
-    [0.54, [0.12, 0.92, zH + 0.92], [0.04, 0.10, 1.40], 39],
-    [0.74, [-0.06, 2.05, 3.35], [-0.02, 0.02, 0.35], 40],
-    [1.00, [0.18, 2.80, 3.45], [0.04, 0.00, 0.18], 40],
+    [0.00, [0.06, 0.41, 1.24], [0.06, 0.22, -0.04], 37],
+    [0.40, [0.12, 0.42, 1.24], [0.12, 0.22, -0.04], 37],
+    [0.54, [0.08, 2.80, 4.20], [0.00, 0.10, -0.40], 39],
+    [0.68, [-0.20, 11.80, 15.00], [0.00, 0.00, -0.50], 41],
+    [0.80, [0.40, 14.20, 17.80], [0.00, 0.00, -0.40], 42],
+    [0.92, [0.36, 2.20, 3.60], [0.36, 0.28, -0.10], 39],
+    [1.00, [0.32, 0.39, 1.42], [0.44, 0.29, -0.10], 38],
   ]);
 
   s.tick = (u, t, cam) => {
     const ct = cam(u).target;
     s.shadowCenter = [ct[0], 0, ct[2]];
-    s.shadowRadius = lerp(2.1, 5.8, smooth(seg(u, 0.44, 0.88)));
+    const wide = smooth(seg(u, 0.42, 0.72)) * (1 - smooth(seg(u, 0.82, 0.98)));
+    s.shadowRadius = lerp(2.0, 22.0, wide);
 
-    // 1. Hero closed-loop demo inside the sealed studio set (u = 0.00..0.43)
+    // 1. Hero closed-loop demo (u = 0.00..0.42)
     const pIn = smooth(seg(u, 0.06, 0.10)), pFly = smooth(seg(u, 0.09, 0.19)), pOut = 1 - smooth(seg(u, 0.17, 0.20));
     const pS = pIn * pOut;
     pol.visible = pS > 0.01;
-    pol.pos = [lerp(-0.18, 0.12, pFly), lerp(0.14, 0.042, pFly) + Math.sin(pFly * Math.PI) * 0.035, zH + lerp(0.16, -0.02, pFly)];
+    pol.pos = [lerp(-0.18, 0.12, pFly), lerp(0.14, 0.042, pFly) + Math.sin(pFly * Math.PI) * 0.035, lerp(0.16, -0.02, pFly)];
     pol.scale = [0.13 * 300 / 360 * pS, 0.13 * pS, 0.003];
 
     const tIn = smooth(seg(u, 0.10, 0.14)), tFly = smooth(seg(u, 0.13, 0.23)), tOut = 1 - smooth(seg(u, 0.21, 0.24));
     const tS = tIn * tOut;
     ticket.visible = tS > 0.01;
-    ticket.pos = [lerp(-0.16, 0.12, tFly), lerp(0.24, 0.098, tFly) + Math.sin(tFly * Math.PI) * 0.025, zH + lerp(0.08, -0.02, tFly)];
+    ticket.pos = [lerp(-0.16, 0.12, tFly), lerp(0.24, 0.098, tFly) + Math.sin(tFly * Math.PI) * 0.025, lerp(0.08, -0.02, tFly)];
     ticket.scale = [0.23 * tS, 0.07 * tS, 0.004];
 
+    // Move cards and step counter clear smoothly during the dive back in so Beat 4 opens clean on the tower
+    const clearOut = 1 - smooth(seg(u, 0.82, 0.91));
     cards.forEach((c, i) => {
-      const a = smooth(seg(u, 0.20 + i * 0.016, 0.26 + i * 0.016)), x = 0.26 + i * 0.075;
-      const cS = smooth(seg(u, 0.20 + i * 0.016, 0.22 + i * 0.016));
+      const a = smooth(seg(u, 0.20 + i * 0.016, 0.26 + i * 0.016)), x = 0.24 + i * 0.068;
+      const cS = smooth(seg(u, 0.20 + i * 0.016, 0.22 + i * 0.016)) * clearOut;
       c.visible = cS > 0.01;
-      c.pos = [lerp(0.20, x, a), lerp(0.36, 0.056, a) + Math.sin(a * Math.PI) * 0.14, zH + lerp(-0.10, 0.28, a)];
+      c.pos = [lerp(0.20, x, a), lerp(0.36, 0.056, a) + Math.sin(a * Math.PI) * 0.14, lerp(-0.10, 0.28, a)];
       c.rot = quat.euler(0, 0, (1 - a) * 0.35);
-      c.scale = [0.075 * cS, (0.075 * 340) / 240 * cS, 0.004];
+      c.scale = [0.068 * cS, (0.068 * 340) / 240 * cS, 0.004];
     });
+    cn.visible = clearOut > 0.01;
+    cn.scale = [0.2 * clearOut, 0.12 * clearOut, 0.04 * clearOut];
     T.set((u * 4.5) % 1);
     draw(Math.round(280 * seg(u, 0.26, 0.42)));
 
-    // 2. Truman Show wall drop at 1:20 (u = 0.42..0.54): back wall tips backward, side walls tip outward
-    const bFall = dropCurve(u, 0.42, 0.50);
-    const lFall = dropCurve(u, 0.44, 0.52);
-    const rFall = dropCurve(u, 0.45, 0.53);
-    backWall.rot = quat.euler(-bFall * (Math.PI / 2), 0, 0);
-    // Side walls are oriented along Z (rotate Y +-90deg first, then tip backward along their local -Z = world -X/+X)
-    leftWall.rot = quat.mul(quat.euler(0, Math.PI / 2, 0), quat.euler(-lFall * (Math.PI / 2), 0, 0));
-    rightWall.rot = quat.mul(quat.euler(0, -Math.PI / 2, 0), quat.euler(-rFall * (Math.PI / 2), 0, 0));
+    // 2. Clean motorized backdrop drop at 1:19 (u = 0.40..0.50), then smoothly rises back behind the tower during the dive-in (u = 0.90..0.98)
+    const scrimDown = smooth(seg(u, 0.38, 0.52)) * (1 - smooth(seg(u, 0.86, 0.98)));
+    scrim.pos = [0.06, lerp(0.0, -2.85, scrimDown), -0.82];
 
-    // 3. 500-table scale reveal behind the fallen studio flats
-    f.set(t, u > 0.58 ? 1 : 0);
+    // 3. 500-table warehouse + 25 red failure flags + overlay badge (fades cleanly before the dive back in)
+    f.set(t, u > 0.55 && u < 0.88 ? 1 : 0);
 
-    const bA = smooth(seg(u, 0.66, 0.76));
+    const bA = smooth(seg(u, 0.58, 0.66)) * (1 - smooth(seg(u, 0.78, 0.85)));
     cBar.visible = bA > 0.01;
-    cBar.pos = [-0.55, 0.52, 0.20];
+    cBar.pos = [-3.2, 3.4, 0.5];
     cBar.scale = [bA, bA, 1];
   };
   return s;

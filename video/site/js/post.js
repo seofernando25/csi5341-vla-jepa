@@ -109,7 +109,7 @@ export class Post {
     this.pass(P.blur, this.fA, bw, bh, [['uC', this.bB]], { uDir: [0, 1 / bh] });
     this.pass(P.blur, this.fB, bw, bh, [['uC', this.bA]], { uDir: [2 / bw, 0] });
     this.pass(P.blur, this.fA, bw, bh, [['uC', this.bB]], { uDir: [0, 2 / bh] });
-    this.pass(P.comp, null, w, h, [['uC', this.colT], ['uD', this.depT], ['uB', this.bA]], { uPx: [1 / w, 1 / h], uP: [fx.focus, fx.aperture, fx.grain, fx.vignette], uNear: 0.03, uFar: 80 });
+    this.pass(P.comp, null, w, h, [['uC', this.colT], ['uD', this.depT], ['uB', this.bA]], { uPx: [1 / w, 1 / h], uP: [fx.focus, fx.aperture, fx.grain, fx.vignette], uNear: fx.near ?? 0.03, uFar: fx.far ?? 80 });
     gl.enable(gl.DEPTH_TEST);
   }
 }

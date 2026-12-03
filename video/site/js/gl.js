@@ -192,7 +192,8 @@ export class Renderer {
     // Responsive framing (no black bars): preserve 16:9 horizontal framing on narrower/4:3/split-screen viewports.
     const aspect = this.canvas.width / this.canvas.height, baseFov = ((cam.fov || 38) * Math.PI) / 180;
     const vFov = aspect < 16 / 9 ? 2 * Math.atan(Math.tan(baseFov / 2) * (16 / 9) / aspect) : baseFov;
-    const proj = m4.persp(vFov, aspect, 0.03, 80);
+    const camDist = v3.len(v3.sub(cam.target, cam.eye)), near = Math.max(0.03, Math.min(0.6, camDist * 0.025)), far = Math.max(80, camDist * 4);
+    const proj = m4.persp(vFov, aspect, near, far);
     const vp = m4.mul(proj, m4.lookAt(cam.eye, cam.target));
     gl.uniformMatrix4fv(this.u.uVP, false, vp);
     gl.uniformMatrix4fv(this.u.uLVP, false, lvp);
@@ -209,7 +210,7 @@ export class Renderer {
     gl.depthMask(true); gl.disable(gl.BLEND);
     if (this.post) {
       const fx = scene.fx || {}, focus = cam.focus ?? v3.len(v3.sub(cam.target, cam.eye));
-      this.post.finish({ focus, aperture: (cam.dof ?? fx.dof ?? 4.5) * this.canvas.height / 1080, grain: (this.still ? 0 : Math.floor(performance.now() / 83) % 12) * 7.1, vignette: fx.vignette ?? 0.82 });
+      this.post.finish({ focus, aperture: (cam.dof ?? fx.dof ?? 4.5) * this.canvas.height / 1080, grain: (this.still ? 0 : Math.floor(performance.now() / 83) % 12) * 7.1, vignette: fx.vignette ?? 0.82, near, far });
     }
     // Dedicated post-FX overlay pass: clears depth so callout cards/leaders never clip into the bench or blur in DOF.
     if (overlays.length) {
