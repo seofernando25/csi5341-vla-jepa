@@ -1,0 +1,213 @@
+// Cardboard props built from unit meshes. Units are metres; the bench top is y = 0, camera side is +z.
+import { boxGeom, cylGeom, planeGeom, sheetGeom } from './geom.js';
+import { Node } from './node.js';
+import { asset } from './glb.js';
+import { v3, quat } from './math.js';
+
+export const C = {
+  kraft: [0.76, 0.6, 0.4, 1], kraft_dark: [0.58, 0.42, 0.26, 1], white: [0.94, 0.92, 0.86, 1], teal: [0.22, 0.5, 0.5, 1],
+  orange: [0.92, 0.52, 0.2, 1], red: [0.78, 0.2, 0.17, 1], gold: [0.88, 0.7, 0.25, 1], ink: [0.1, 0.09, 0.09, 1],
+  chip: [0.84, 0.78, 0.64, 1], brass: [0.75, 0.6, 0.28, 1], tape: [0.82, 0.72, 0.5, 1], mat: [0.26, 0.38, 0.33, 1],
+  paper: [0.93, 0.88, 0.78, 1], grey: [0.6, 0.6, 0.58, 1],
+};
+export const col = (c) => (typeof c === 'string' ? C[c] : c);
+export const UB = boxGeom(1, 1, 1), UC = cylGeom(1, 1, 24), UBOWL = cylGeom(0.62, 1, 24, 1), UP = planeGeom();
+export function rng(seed) { return () => { seed |= 0; seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+
+export const box = (w, h, d, c, x = 0, y = 0, z = 0) => Object.assign(new Node(UB, col(c)).size(w, h, d), { pos: [x, y, z] });
+export const cyl = (r, h, c, x = 0, y = 0, z = 0) => Object.assign(new Node(UC, col(c)).size(r, h, r), { pos: [x, y, z] });
+export function setRod(n, p0, p1, r) {
+  const d = v3.sub(p1, p0), l = v3.len(d) || 1e-6;
+  n.pos = v3.lerp(p0, p1, 0.5); n.rot = quat.between([0, 1, 0], v3.mul(d, 1 / l)); n.scale = [r, l, r];
+  return n;
+}
+export const rod = (p0, p1, r, c) => setRod(new Node(UC, col(c)), p0, p1, r);
+export const disc = (r, c, x, y, z, axis = 'z') => { const n = cyl(r, r * 0.4, c, x, y, z); if (axis === 'z') n.rot = quat.euler(Math.PI / 2, 0, 0); return n; };
+
+const FONT = {
+  marker: '"Marker Felt","Chalkboard SE","Bradley Hand","Comic Sans MS",cursive',
+  stencil: '"DIN Condensed","Impact","Haettenschweiler","Arial Narrow",sans-serif',
+  mono: '"Courier New","SF Mono",Menlo,monospace',
+};
+const cv = (w, h) => Object.assign(document.createElement('canvas'), { width: Math.max(2, Math.ceil(w)), height: Math.max(2, Math.ceil(h)) });
+const textCache = new Map();
+export function textCanvas(text, { font = 'marker', px = 96, color = '#1c1a17' } = {}) {
+  const key = `${text}|${font}|${color}`;
+  if (textCache.has(key)) return textCache.get(key);
+  const lines = String(text).split('\n'), probe = cv(8, 8).getContext('2d'), f = `bold ${px}px ${FONT[font]}`;
+  probe.font = f;
+  const w = Math.max(...lines.map((l) => probe.measureText(l).width)) + px * 0.4, h = lines.length * px * 1.2 + px * 0.2;
+  const c = cv(w, h), g = c.getContext('2d');
+  g.font = f; g.fillStyle = color; g.textAlign = 'center'; g.textBaseline = 'middle';
+  lines.forEach((l, i) => g.fillText(l, w / 2, px * 0.1 + (i + 0.5) * px * 1.2));
+  textCache.set(key, c);
+  return c;
+}
+// A textured quad (alpha-blended, lit). `h` is world height; `flat` lays it face-up on a surface.
+export function sprite(canvas, h, { mode = 2, flat = false, color = [1, 1, 1, 1] } = {}) {
+  const n = new Node(UP, color); n.tex = canvas; n.mode = mode; n.shadow = mode !== 2;
+  n.scale = [(h * canvas.width) / canvas.height, h, 1];
+  if (flat) n.rot = quat.euler(-Math.PI / 2, 0, 0);
+  return n;
+}
+export const label = (text, size, o = {}) => { const c = textCanvas(text, o); return sprite(c, size * 1.2 * String(text).split('\n').length * 1.25, { flat: o.flat }); };
+
+// Opaque archival callout card (writes depth so DOF never blurs it against the background wall).
+// Origin is at left-center so it scales cleanly out from a leader line.
+export function calloutCard(title, sub = '', { accent = '#2d6a68', badge = '', w = 0.36, h = 0.088 } = {}) {
+  const cw = 640, ch = Math.round(cw * (h / w)), c = cv(cw, ch), g = c.getContext('2d');
+  g.fillStyle = '#f6efe0'; g.fillRect(0, 0, cw, ch);
+  g.fillStyle = accent; g.fillRect(0, 0, 16, ch);
+  g.strokeStyle = 'rgba(43,33,24,0.25)'; g.lineWidth = 4; g.strokeRect(2, 2, cw - 4, ch - 4);
+  g.fillStyle = '#1d1712'; g.textBaseline = 'middle'; g.textAlign = 'left';
+  g.font = `bold 38px "Avenir Next","Helvetica Neue",sans-serif`;
+  g.fillText(title, 34, sub ? ch * 0.36 : ch * 0.5);
+  if (sub) {
+    g.fillStyle = '#5c4733'; g.font = `500 26px "Avenir Next","Helvetica Neue",sans-serif`;
+    g.fillText(sub, 34, ch * 0.72);
+  }
+  if (badge) {
+    g.fillStyle = accent; g.font = `bold 30px ${FONT.mono}`; g.textAlign = 'right';
+    g.fillText(badge, cw - 24, ch * 0.36);
+  }
+  const grp = new Node(); grp.overlay = true;
+  const back = box(w, h, 0.006, 'paper', w / 2, 0, 0); back.shadow = false;
+  const face = new Node(UP, [1, 1, 1, 1]); face.tex = c; face.mode = 1; face.shadow = false;
+  face.scale = [w, h, 1]; face.pos = [w / 2, 0, 0.0036];
+  grp.add(back, face);
+  return grp;
+}
+
+export { workshop as bench } from './workshop.js';
+
+// Tower of module floors. `thin` scales floor height; each floor is a Node with .base and .h.
+export const FLOORS = [['VISION 0.41B', 0.41, 'white'], ['EMBEDDINGS 0.31B', 0.31, 'kraft_dark'], ['LANGUAGE DECODER 1.41B', 1.41, 'kraft'], ['WORLD MODEL 0.49B', 0.49, 'teal'], ['ACTION HEAD 0.16B', 0.16, 'orange']];
+export const floorH = (b, thin = 1) => (0.03 + b * 0.075) * thin;
+export function tower({ w = 0.26, d = 0.22, thin = 1, floors = FLOORS, gap = 0.004, labels = true } = {}) {
+  const g = new Node(); g.floors = []; let y = 0;
+  for (const [name, b, mat] of floors) {
+    const h = floorH(b, thin), f = new Node();
+    f.name = name; f.b = b; f.base = y; f.h = h; f.pos = [0, y, 0];
+    f.add(box(w, h, d, mat, 0, h / 2, 0), box(w + 0.02, 0.004, d + 0.02, 'chip', 0, h + 0.002, 0));
+    if (labels) f.add(label(name, Math.min(0.019, 0.5 * h + 0.004), { font: 'stencil', px: 80 }).at(0, h / 2, d / 2 + 0.003));
+    g.add(f); g.floors.push(f); y += h + gap;
+  }
+  g.top = y; return g;
+}
+export function setThin(t, thin, gap = 0.004) { // re-stack a tower at a new thickness
+  let y = 0;
+  for (const f of t.floors) {
+    const h = floorH(f.b, thin); f.kids[0].scale[1] = h; f.kids[0].pos[1] = h / 2; f.kids[1].pos[1] = h + 0.002;
+    if (f.kids[2]) f.kids[2].pos[1] = h / 2;
+    f.base = y; f.h = h; f.pos[1] = y; y += h + gap;
+  }
+  t.top = y;
+}
+
+export function shippingBox({ w = 0.32, d = 0.28, h = 0.2, text = '4 GB', sub = 'GPU · THIS SIDE UP', lid = false, cutaway = false } = {}) {
+  const g = new Node(), t = 0.006;
+  g.add(box(w, t, d, 'kraft_dark', 0, 0.006 + t / 2, 0), box(w, h, t, 'kraft', 0, h / 2, -d / 2));
+  for (const s of [-1, 1]) g.add(box(t, h, d, 'kraft', (s * w) / 2, h / 2, 0));
+  const flap = (len, hx, hz, rot, sx, sz) => {
+    const f = new Node(); f.pos = [hx, h, hz]; f.rot = rot; f.add(box(sx, len, sz, 'kraft', 0, len / 2, 0)); g.add(f); return f;
+  };
+  g.flaps = [];
+  if (lid) g.add(box(w + 0.01, t, d + 0.01, 'kraft', 0, h + t / 2, 0), box(0.05, 0.002, d + 0.02, 'tape', 0, h + t + 0.001, 0));
+  else {
+    g.flaps.push(flap(0.11, 0, -d / 2, quat.euler(-0.84, 0, 0), w, t), flap(0.09, -w / 2, 0, quat.euler(0, 0, 1.2), t, d), flap(0.09, w / 2, 0, quat.euler(0, 0, -0.6), t, d));
+    if (!cutaway) g.flaps.push(flap(0.11, 0, d / 2, quat.euler(1.08, 0, 0), w, t));
+  }
+  if (!cutaway) {
+    g.add(box(w, h, t, 'kraft', 0, h / 2, d / 2));
+    if (text) g.add(label(text, Math.min(0.12, h * 0.4), { font: 'stencil' }).at(-0.03, h * 0.45, d / 2 + 0.004));
+    if (sub) g.add(label(sub, 0.02, { font: 'stencil' }).at(-0.03, h * 0.16, d / 2 + 0.004));
+    g.add(box(0.045, h, 0.002, 'tape', w / 2 - 0.045, h / 2, d / 2 + 0.004));
+  } else g.add(box(w, 0.012, t, 'kraft', 0, 0.006, d / 2));
+  return g;
+}
+
+export function bowl(c = 'orange') { return asset('bowl', { bowl: col(c) }); }
+export function plate() { return asset('plate'); }
+
+// Joint positions of the two-link arm (base at the origin) reaching so its fingertips sit at `grip`.
+export function armPose(grip, holding = true, s = 1) {
+  const sh = [0, 0.07 * s, 0], wrist = [grip[0], grip[1] + 0.09 * s, grip[2]], rv = v3.sub(wrist, sh);
+  const l1 = 0.25 * s, l2 = 0.22 * s, dist = Math.min(v3.len(rv), l1 + l2 - 1e-3), hl = Math.hypot(rv[0], rv[2]) || 1e-6;
+  const lift = Math.acos(Math.max(-1, Math.min(1, (l1 * l1 + dist * dist - l2 * l2) / (2 * l1 * dist))));
+  const pitch = Math.atan2(rv[1], hl) + lift, k = Math.cos(pitch) * l1 / hl;
+  const el = [sh[0] + rv[0] * k, sh[1] + Math.sin(pitch) * l1, sh[2] + rv[2] * k], hand = [wrist[0], wrist[1] - 0.04 * s, wrist[2]];
+  const sp = (holding ? 0.03 : 0.022) * s;
+  return { sh, el, wrist, hand, tips: [-1, 1].map((d) => [[hand[0], hand[1], hand[2] + d * 0.012 * s], [grip[0], grip[1], grip[2] + d * sp]]) };
+}
+
+// Two-link steel arm on a Forma base: joint housings, a gripper hand and a black cable bundle; reach(grip) takes a world-space grip point.
+export function arm(s = 1) {
+  const g = new Node(), steel = (n, rough = 0.3) => Object.assign(n, { mat: [rough, 0.9, 0] }), r = (rad, c, m) => steel(rod([0, 0, 0], [0, 1, 0], rad * s, c), m);
+  const upper = r(0.02, [0.66, 0.68, 0.72, 1]), fore = r(0.016, [0.7, 0.72, 0.75, 1]), cable = Object.assign(rod([0, 0, 0], [0, 1, 0], 0.005 * s, [0.04, 0.04, 0.05, 1]), { mat: [0.6, 0, 0] }), cable2 = Object.assign(rod([0, 0, 0], [0, 1, 0], 0.005 * s, [0.04, 0.04, 0.05, 1]), { mat: [0.6, 0, 0] });
+  const base = asset('arm_base').size(s), j1 = asset('arm_joint').size(s * 0.95), j2 = asset('arm_joint').size(s * 0.8), hand = asset('arm_hand').size(s * 0.8), post = r(0.028, [0.55, 0.57, 0.6, 1]);
+  setRod(post, [0, 0.01 * s, 0], [0, 0.07 * s, 0], 0.028 * s); j1.pos = [0, 0.07 * s, 0];
+  g.add(base, post, upper, fore, cable, cable2, j1, j2, hand);
+  const yaw = (a, b) => quat.euler(0, Math.atan2(b[2] - a[2], -(b[0] - a[0])), 0); // joint axis (z) perpendicular to the arm plane
+  g.reach = (grip, holding = true) => {
+    const q = armPose(v3.sub(grip, g.pos), holding, s), rot = yaw(q.sh, q.wrist), off = (p, o) => [p[0], p[1] + o * s, p[2]];
+    setRod(upper, q.sh, q.el, 0.02 * s); setRod(fore, q.el, q.wrist, 0.016 * s);
+    setRod(cable, off(q.sh, 0.028), off(q.el, 0.026), 0.005 * s); setRod(cable2, off(q.el, 0.026), off(q.wrist, 0.012), 0.005 * s);
+    j1.rot = j2.rot = rot; j2.pos = q.el; hand.pos = [q.wrist[0], q.wrist[1] - 0.01 * s, q.wrist[2]]; hand.rot = rot;
+  };
+  return g;
+}
+
+export function thread(p0, p1, lift = 0.25, n = 14) { // red thread as a chain of thin rods sagging upward
+  const g = new Node(); let prev = p0;
+  for (let i = 1; i <= n; i++) {
+    const t = i / n, p = v3.add(v3.lerp(p0, p1, t), [0, Math.sin(t * Math.PI) * lift, 0]);
+    g.add(rod(prev, p, 0.0013, 'red')); prev = p;
+  }
+  return g;
+}
+
+// Thermal-paper receipt: lines are strings or [left, right]; '-' is a dashed rule.
+export function receiptCanvas(title, lines, { w = 380 } = {}) {
+  const lh = 38, h = 150 + lines.length * lh + 120, c = cv(w, h), g = c.getContext('2d');
+  const grad = g.createLinearGradient(0, 0, w, 0); grad.addColorStop(0, '#f1eee6'); grad.addColorStop(0.5, '#f8f6f0'); grad.addColorStop(1, '#efece3');
+  g.fillStyle = grad; g.beginPath(); g.moveTo(0, 0); g.lineTo(w, 0); g.lineTo(w, h - 14);
+  for (let x = w; x > 0; x -= 14) g.lineTo(x - 7, h - (x / 14) % 2 * 12 - 2);
+  g.closePath(); g.fill();
+  g.fillStyle = '#26231f'; g.textBaseline = 'middle'; g.font = `bold 34px ${FONT.mono}`; g.textAlign = 'center'; g.fillText(title, w / 2, 48);
+  g.font = `22px ${FONT.mono}`; g.fillText('* * * * * * * * * * * *', w / 2, 92);
+  lines.forEach((l, i) => {
+    const y = 150 + i * lh;
+    if (l === '-') { g.textAlign = 'center'; g.fillText('- '.repeat(14), w / 2, y); return; }
+    const [a, b] = Array.isArray(l) ? l : [l, ''];
+    g.textAlign = 'left'; g.font = `bold 26px ${FONT.mono}`; g.fillText(a, 26, y);
+    g.textAlign = 'right'; g.fillText(b, w - 26, y);
+    if (b) { const aw = g.measureText(a).width; g.font = '22px ' + FONT.mono; g.textAlign = 'left'; g.fillText('.'.repeat(Math.max(2, Math.floor((w - 70 - aw - g.measureText(b).width) / 13))), 30 + aw, y + 4); }
+  });
+  const r = rng(7); g.fillStyle = '#26231f';
+  for (let x = 40; x < w - 40; x += 2 + Math.floor(r() * 5)) g.fillRect(x, h - 100, 1 + Math.floor(r() * 3), 50);
+  return c;
+}
+export const receipt = (title, lines, width = 0.15, curl = 0) => {
+  const c = receiptCanvas(title, lines), h = (width * c.height) / c.width, n = new Node(sheetGeom(width, h, curl, 16), [1, 1, 1, 1]);
+  n.tex = c; n.mode = 2; n.shadow = false; n.h = h; return n;
+};
+
+export function moveCard(i, v, w = 0.075) { // one of the seven action chips
+  const c = cv(240, 340), g = c.getContext('2d');
+  g.fillStyle = '#b98e5a'; g.fillRect(0, 0, 240, 340); g.fillStyle = '#f3ead6'; g.fillRect(14, 14, 212, 312);
+  g.strokeStyle = '#8a5e37'; g.lineWidth = 3; g.setLineDash([8, 6]); g.strokeRect(24, 24, 192, 292); g.setLineDash([]);
+  g.fillStyle = '#2b2118'; g.font = `bold 34px ${FONT.stencil}`; g.textAlign = 'center'; g.fillText(`MOVE ${i + 1}`, 120, 64);
+  g.save(); g.translate(120, 150); const a = Math.atan2(v[1], v[0]);
+  g.rotate(-a); g.fillStyle = '#c4501f'; g.beginPath(); g.moveTo(-50, -14); g.lineTo(20, -14); g.lineTo(20, -34); g.lineTo(62, 0); g.lineTo(20, 34); g.lineTo(20, 14); g.lineTo(-50, 14); g.closePath(); g.fill(); g.restore();
+  ['X', 'Y', 'Z'].forEach((l, k) => { const y = 226 + k * 26; g.fillStyle = '#2b2118'; g.font = `bold 20px ${FONT.mono}`; g.textAlign = 'left'; g.fillText(l, 36, y); g.fillStyle = '#d6c7a6'; g.fillRect(60, y - 8, 120, 14); g.fillStyle = '#3a7a78'; g.fillRect(120, y - 8, v[k] * 56, 14); });
+  const n = new Node(UB, [1, 1, 1, 1]); n.tex = c; n.mode = 1; n.scale = [w, (w * 340) / 240, 0.004]; return n;
+}
+
+export function polaroid(h = 0.14) {
+  const c = cv(300, 360), g = c.getContext('2d');
+  g.fillStyle = '#f5f1e6'; g.fillRect(0, 0, 300, 360); g.fillStyle = '#42614f'; g.fillRect(20, 20, 260, 260);
+  g.fillStyle = '#efe9da'; g.beginPath(); g.ellipse(170, 170, 62, 28, 0, 0, 7); g.fill();
+  g.fillStyle = '#e88637'; g.beginPath(); g.ellipse(110, 190, 30, 16, 0, 0, 7); g.fill();
+  g.strokeStyle = '#b98e5a'; g.lineWidth = 14; g.beginPath(); g.moveTo(40, 50); g.lineTo(110, 130); g.lineTo(120, 170); g.stroke();
+  const n = new Node(UB, [1, 1, 1, 1]); n.tex = c; n.mode = 1; n.scale = [h * 300 / 360, h, 0.003]; return n;
+}

@@ -1,0 +1,5 @@
+j = cyl(0.007,0.012,segs=20,at=(0,0,0.006)) | mat("pin",color=(0.5,0.5,0.52),metallic=0.9,roughness=0.4)
+a = box(0.014,0.11,0.008,at=(-0.012,-0.06,0.006),rot=(0,0,0.12)) | bevel(all,0.001) | mat("steel",color=(0.55,0.56,0.6),metallic=0.9,roughness=0.35)
+b = box(0.014,0.11,0.008,at=(0.012,-0.06,0.006),rot=(0,0,-0.12)) | bevel(all,0.001) | mat("steel2",color=(0.55,0.56,0.6),metallic=0.9,roughness=0.35)
+ha = box(0.015,0.09,0.012,at=(-0.02,0.07,0.006),rot=(0,0,-0.18)) | bevel(all,0.003) | mat("red",color=(0.75,0.15,0.12),metallic=0.0,roughness=0.6)
+hb = box(0.015,0.09,0.012,at=(0.02,0.07,0.006),rot=(0,0,0.18)) | bevel(all,0.003) | mat("red2",color=(0.75,0.15,0.12),metallic=0.0,roughness=0.6)

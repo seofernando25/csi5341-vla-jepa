@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Packing a Robot Brain</title><link rel="stylesheet" href="style.css"></head>
+<body>
+<canvas id="gl"></canvas>
+<div id="dip"></div>
+<div id="cap"><span id="capText"></span></div>
+<div id="ui">
+  <div id="bar"><div id="fill"></div><div id="ticks"></div></div>
+  <div id="row">
+    <button id="play" aria-label="Play">▶</button>
+    <button id="prev" aria-label="Previous segment">⏮</button><button id="next" aria-label="Next segment">⏭</button>
+    <span id="time">0:00</span><span id="title"></span><span class="sp"></span>
+    <button id="gentle" title="Pause after each segment; Enter continues">gentle: off</button>
+    <button id="mute" title="Mute narration (M)">🔊</button><input id="vol" type="range" min="0" max="1" step="0.05" value="1" title="Volume">
+    <button id="cc" title="Captions (C)">CC</button>
+    <button id="spd" title="Speed">1×</button>
+    <button id="fs" title="Fullscreen (F)">⛶</button>
+  </div>
+</div>
+<div id="hint"></div>
+<script type="module" src="js/main.js"></script>
+</body></html>

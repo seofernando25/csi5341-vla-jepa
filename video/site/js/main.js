@@ -1,0 +1,69 @@
+import { Player } from './player.js';
+import { loadAssets } from './glb.js';
+await loadAssets(['arm_base','arm_joint','arm_hand','bowl','plate','spool','monitor','pliers']);
+
+const $ = (id) => document.getElementById(id), tl = await (await fetch('data/timeline.json')).json(), p = new Player($('gl'), tl);
+const fmt = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+const q = new URLSearchParams(location.search); let idle, hintT;
+const hint = (m) => { $('hint').textContent = m; $('hint').classList.add('on'); clearTimeout(hintT); hintT = setTimeout(() => $('hint').classList.remove('on'), 2600); };
+$('ticks').innerHTML = tl.map((b) => `<i style="left:${(b.start / p.total) * 100}%"></i>`).join('');
+
+function caption() {
+  const k = p.sentenceIndex(), s = p.b.sentences[k]; if (!s) return $('capText').replaceChildren();
+  const t = p.t; $('capText').innerHTML = s.words.map((w) => (t >= w.t - 0.05 ? w.w : `<span style="opacity:.0">${w.w}</span>`)).join(' ');
+}
+function ui() {
+  $('fill').style.width = `${(p.global / p.total) * 100}%`; $('time').textContent = `${fmt(p.global)} / ${fmt(p.total)}`; $('title').textContent = `${p.b.beat}. ${p.b.title}`;
+  $('play').textContent = p.paused ? '▶' : '❚❚'; $('gentle').textContent = `gentle: ${p.gentle ? 'on' : 'off'}`; $('spd').textContent = `${p.speed}×`;
+  if (p.waiting) $('hint').textContent = 'Enter ↵ to continue', $('hint').classList.add('on'); else if (!$('hint').dataset.keep) { /* auto-hides */ }
+}
+(function tick() { caption(); ui(); requestAnimationFrame(tick); })();
+p.addEventListener('state', () => { if (!p.waiting) $('hint').classList.remove('on'); });
+p.addEventListener('dip', () => { $('dip').classList.add('on'); setTimeout(() => $('dip').classList.remove('on'), 260); });
+
+const begin = () => p.play();
+const adv = () => { if (!p.started) return begin(); if (p.waiting) { p.waiting = false; p.audio[p.beat].play(); p.emit(); return; } p.next(); hint('next segment'); };
+$('play').onclick = () => (p.started ? p.toggle() : begin());
+$('next').onclick = adv; $('prev').onclick = () => p.prev();
+$('gentle').onclick = () => { p.gentle = !p.gentle; hint(p.gentle ? 'gentle mode: pauses after each segment' : 'continuous'); p.emit(); };
+$('cc').onclick = () => $('cap').classList.toggle('off'); $('fs').onclick = () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen());
+$('spd').onclick = () => p.setSpeed({ 1: 1.25, 1.25: 0.85, 0.85: 1 }[p.speed] ?? 1);
+$('bar').onclick = (e) => p.seek((e.offsetX / $('bar').clientWidth) * p.total);
+const storeGet = (k) => { try { const v = localStorage.getItem(k); if (v !== null) return v; } catch {} try { return sessionStorage.getItem(k); } catch {} return null; };
+const storeSet = (k, v) => { try { localStorage.setItem(k, v); } catch {} try { sessionStorage.setItem(k, v); } catch {} };
+const rawVol = storeGet('vla-vol');
+let vol = rawVol === null || rawVol === '' ? 1 : Number(rawVol);
+if (!Number.isFinite(vol)) vol = 1;
+vol = Math.min(1, Math.max(0, vol));
+let muted = storeGet('vla-mute') === '1';
+const applyVol = () => {
+  const silent = muted || vol <= 0;
+  p.setVolume(vol, muted);
+  $('mute').textContent = silent ? '🔇' : vol < 0.5 ? '🔉' : '🔊';
+  $('mute').setAttribute('aria-pressed', String(silent));
+  const shown = String(silent ? 0 : vol);
+  if ($('vol').value !== shown) $('vol').value = shown;
+  storeSet('vla-vol', String(vol));
+  storeSet('vla-mute', muted ? '1' : '0');
+};
+$('mute').onclick = () => { const wasMuted = muted || vol <= 0; muted = !wasMuted; if (!muted && vol <= 0) vol = 0.8; applyVol(); hint(muted ? 'muted (M)' : 'sound on'); };
+const onVol = (e) => { const v = Number(e.target.value); if (!Number.isFinite(v)) return; vol = Math.min(1, Math.max(0, v)); muted = vol <= 0; applyVol(); };
+$('vol').addEventListener('input', onVol);
+$('vol').addEventListener('change', (e) => { onVol(e); e.target.blur(); });
+applyVol();
+document.querySelectorAll('#row button').forEach((b) => b.addEventListener('click', () => b.blur()));
+addEventListener('keydown', (e) => {
+  const k = e.key, kl = k.toLowerCase(); if (e.target.closest?.('button,input')) e.target.blur(); if (k === ' ' || k === 'Enter') e.preventDefault(); if (k === 'Enter') adv(); else if (k === ' ') { e.preventDefault(); p.started ? p.toggle() : begin(); } else if (k === 'ArrowRight') p.seek(Math.min(p.total - 0.1, p.global + 5)); else if (k === 'ArrowLeft') p.seek(Math.max(0, p.global - 5));
+  else if (k === 'ArrowDown') p.next(); else if (k === 'ArrowUp') p.prev(); else if (kl === 'g') $('gentle').click(); else if (kl === 'c') $('cc').click(); else if (kl === 'm') $('mute').click(); else if (kl === 'f') $('fs').click();
+});
+addEventListener('mousemove', () => { document.body.classList.add('ui'); clearTimeout(idle); idle = setTimeout(() => document.body.classList.remove('ui'), 2500); });
+document.body.classList.add('ui'); idle = setTimeout(() => document.body.classList.remove('ui'), 4000);
+
+// Live sync through the server relay: ?present broadcasts this player's position, ?follow tracks the presenter.
+if (q.has('present')) { const send = () => fetch('/__sync', { method: 'POST', body: JSON.stringify({ g: p.global, paused: p.paused, gentle: p.gentle }) }).catch(() => {}); setInterval(send, 1000); p.addEventListener('state', send); }
+if (q.has('follow')) { new EventSource('/__sync').onmessage = (m) => { const d = JSON.parse(m.data); if (!p.started) return; if (Math.abs(d.g - p.global) > 1.2) p.seek(d.g); p.gentle = d.gentle; if (d.paused !== p.paused) p.toggle(); }; }
+if (q.has('debug')) window.p = p;
+window.__p = p;
+// Dev hot reload (tools/dev.mjs or /?dev=1) stores the position before reloading; restore it immediately.
+const dev = sessionStorage.getItem('vla-dev');
+if (dev) { sessionStorage.removeItem('vla-dev'); const d = JSON.parse(dev); p.gentle = d.gentle; p.started = true; p.seek(d.g); if (!d.paused) p.audio[p.beat].play().then(() => { p.paused = false; p.emit(); }).catch(() => hint('press Space to resume')); else p.emit(); }

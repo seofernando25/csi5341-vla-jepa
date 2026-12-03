@@ -1,0 +1,5 @@
+wrist = cyl(0.016,0.03,segs=32,z0=-0.015) | bevel(all,0.002) | mat("steel",color=(0.62,0.64,0.67),metallic=0.9,roughness=0.28)
+body = box(0.05,0.026,0.036,z0=-0.05) | bevel(all,0.004) | mat("dark",color=(0.13,0.14,0.15),metallic=0.5,roughness=0.45)
+led = box(0.012,0.004,0.01,at=(0,0.014,-0.04)) | mat("led",color=(0.45,0.85,0.4),metallic=0.0,roughness=0.4)
+fl = box(0.008,0.012,0.05,at=(-0.02,0,-0.075)) | bevel(all,0.001) | mat("finger",color=(0.2,0.2,0.22),metallic=0.8,roughness=0.35)
+fr = box(0.008,0.012,0.05,at=(0.02,0,-0.075)) | bevel(all,0.001) | mat("finger2",color=(0.2,0.2,0.22),metallic=0.8,roughness=0.35)
