@@ -2,6 +2,8 @@
 
 The presentation film (`brain.ohrats.party`) is a static WebGL2 site served from the Coolify host with opt-in live hot reload and a presenter sync relay. The source tree lives locally under `video/` (untracked in Git; never commit it).
 
+**Requirement:** automatic two-way synchronization and live collaboration are mandatory whenever working on the presentation site. Keep a Mutagen two-way sync session running so every edit propagates immediately to `/data/vla-brain/site` and collaborator changes pull back cleanly; do not leave edits local-only or overwrite collaborator work with manual `scp`.
+
 ## Server layout
 
 - **Host:** Coolify Ubuntu server (`ssh coolify` from the owner's SSH config). The public domain is Cloudflare-proxied for HTTPS only; SSH, SSHFS, and Mutagen connect directly to the server IP.
@@ -38,9 +40,9 @@ After saving the key (`chmod 600 <key>`) and adding an SSH host alias `<host>` i
   ```
 - **Remote editor:** Connect VS Code or Cursor Remote-SSH to `<host>` and open `/data/vla-brain/site`.
 
-## Owner two-way sync
+## Owner two-way sync (required)
 
-To keep local `video/site/` synced with `/data/vla-brain/site` while keeping local-only tools (`shot.html`, Forma `.fp` sources) off the server:
+Keep local `video/site/` automatically synced with `/data/vla-brain/site` while keeping local-only tools (`shot.html`, Forma `.fp` sources) off the server:
 
 ```sh
 mutagen sync create --name=brain-site \
@@ -50,7 +52,7 @@ mutagen sync create --name=brain-site \
   ./video/site coolify:/data/vla-brain/site
 ```
 
-Check status with `mutagen sync list` and stop after the presentation with `mutagen sync terminate brain-site`.
+Before editing, confirm the session is connected and `Watching for changes` via `mutagen sync list`, and preview live updates at `https://brain.ohrats.party/?dev=1`. Stop the session only after the presentation with `mutagen sync terminate brain-site`.
 
 ## Post-presentation teardown
 
