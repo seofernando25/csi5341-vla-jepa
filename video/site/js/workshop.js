@@ -97,3 +97,5 @@ export function workshop({ w = 7, d = 4, wall = true, mat: showMat = true, props
   if (props) { const pl = asset('pliers'); pl.pos = [-2.2, 0.0, 0.7]; pl.rot = quat.euler(0, 0.6, 0); pl.scale = [1.4, 1.4, 1.4]; g.add(pl); }
   return g;
 }
+
+export { cuttingMat as cuttingMatTex, pegboard as pegboardTex };

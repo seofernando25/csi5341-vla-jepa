@@ -1,6 +1,6 @@
 // Beats 4-6.
 import { stage, task, LAYOUT, GB, kf, path } from './stage.js';
-import { tower, setThin, shippingBox, label, calloutCard, box, cyl, rod, FLOORS, floorH, C } from './props.js';
+import { tower, setThin, shippingBox, label, calloutCard, drawPath3D, box, cyl, rod, FLOORS, floorH, C } from './props.js';
 import { belt, tile, dial } from './extras.js';
 import { Node } from './node.js';
 import { quat, smooth, seg, lerp, clamp } from './math.js';
@@ -56,8 +56,8 @@ function a4() { // One continuous take: explode tower with crisp overlay callout
     // Expand tower in Act 1, then collapse back together after the World Model slides out.
     const open = smooth(seg(u, 0.02, 0.14)) * (1 - smooth(seg(u, 0.75, 0.85)));
     // Slide cutaway 4 GB box gently in from right as we transition into the free-win comparison.
-    const bxIn = smooth(seg(u, 0.56, 0.68));
-    bx.pos[0] = lerp(1.35, bxX, bxIn);
+    const bxIn = smooth(seg(u, 0.50, 0.68));
+    bx.pos[0] = lerp(1.85, bxX, bxIn);
     bx.visible = bxIn > 0.005;
 
     // World Model slides smoothly out to the left and rests on the mat as a discarded block.
@@ -224,37 +224,59 @@ function a5() { // One continuous 3Blue1Brown-style take: towers compress 16->8-
   return s;
 }
 
-function a6a() { // two belts: words crisp, picture greying — with 3B1B overlay callouts
-  const s = stage('cold'), tw = tower({ labels: false }), words = [...'PUTTHEBOWLONTHEPLATE'].map((c) => tile(c)), pics = Array.from({ length: 16 }, (_, i) => tile('', i / 15));
-  tw.pos = [0.52, 0.006, 0.0]; const b1 = belt(-0.75, 0.2, -0.1, words), b2 = belt(-0.75, 0.2, 0.1, pics);
-  const dw = dial('WORDS  1.00', 1), dp = dial('PICTURE  0.18', 0.18); dw.pos = [-0.38, 0.006, -0.35]; dp.pos = [0.02, 0.006, -0.35];
+function a6() { // Continuous Bobby Broccoli canvas: WORDS vs PICTURE belts (rear) -> self-drawing red line -> swoop forward to blind arm closing on air
+  const s = stage('cold');
+  // Station 1 (rear): 2-bit decoder belts & similarity dials
+  const tw = tower({ labels: false }), words = [...'PUTTHEBOWLONTHEPLATE'].map((c) => tile(c)), pics = Array.from({ length: 16 }, (_, i) => tile('', i / 15));
+  tw.pos = [0.52, 0.008, -0.22];
+  const b1 = belt(-0.75, 0.2, -0.32, words), b2 = belt(-0.75, 0.2, -0.12, pics);
+  const dw = dial('WORDS  1.00', 1), dp = dial('PICTURE  0.18', 0.18);
+  dw.pos = [-0.38, 0.008, -0.56]; dp.pos = [0.02, 0.008, -0.56];
   const cWords = calloutCard('WORDS', '', { accent: '#2d6a68', badge: '1.00', w: 0.30, h: 0.068, cw: 360 });
   const cPic = calloutCard('PICTURE', '', { accent: '#a8321f', badge: '0.18', w: 0.32, h: 0.068, cw: 380 });
   const cDec = calloutCard('2-BIT', 'DECODER', { accent: '#a8321f', w: 0.26, h: 0.068, cw: 300 });
-  s.root.add(b1, b2, tw, dw, dp, cWords, cPic, cDec);
-  s.cam = path([[0, [-0.36, 0.52, 1.18], [-0.24, 0.06, -0.02], 36], [0.55, [0.04, 0.42, 1.12], [0.0, 0.10, -0.06], 36], [1, [0.08, 0.34, 1.02], [-0.04, 0.12, -0.18], 35]]);
-  s.tick = (u, t) => {
-    b1.run(t); b2.run(t); dp.set(lerp(1, 0.18, seg(u, 0.4, 0.8))); dw.set(1);
-    const wA = smooth(seg(u, 0.25, 0.38)), pA = smooth(seg(u, 0.55, 0.72)), dA = smooth(seg(u, 0.08, 0.22));
-    cWords.visible = wA > 0.01; cWords.pos = [-0.55, 0.25, -0.32]; cWords.scale = [wA, wA, 1];
-    cPic.visible = pA > 0.01; cPic.pos = [-0.14, 0.25, -0.32]; cPic.scale = [pA, pA, 1];
-    cDec.visible = dA > 0.01; cDec.pos = [0.20, 0.34, 0.08]; cDec.scale = [dA, dA, 1];
+
+  // Self-drawing red connector from greying picture belt to the blind robot arm in front
+  const link = drawPath3D([[0.02, 0.014, -0.02], [-0.14, 0.014, 0.22], [-0.34, 0.014, 0.44]], { r: 0.0032, color: 'red' });
+
+  // Station 2 (front): robot arm closing on empty air
+  const T = task(s.root, { at: [0, 0, 0.48] });
+  const blind = calloutCard('BLIND TO BOWL', '', { accent: '#a8321f', badge: '2-BIT', w: 0.38, h: 0.074, cw: 460 });
+
+  s.root.add(b1, b2, tw, dw, dp, cWords, cPic, cDec, link, blind);
+
+  s.cam = path([
+    [0.00, [-0.36, 0.52, 0.96], [-0.24, 0.06, -0.24], 36],
+    [0.42, [0.04, 0.42, 0.90], [0.00, 0.10, -0.28], 36],
+    [0.68, [0.08, 0.36, 0.84], [-0.04, 0.12, -0.36], 35],
+    [0.80, [-0.18, 0.28, 1.50], [-0.36, 0.08, 0.76], 38],
+    [1.00, [-0.26, 0.19, 1.34], [-0.38, 0.08, 0.79], 36],
+  ]);
+
+  s.tick = (u, t, cam) => {
+    const ct = cam(u).target;
+    s.shadowCenter = [ct[0], 0, ct[2]];
+
+    b1.run(t); b2.run(t);
+    dp.set(lerp(1, 0.18, seg(u, 0.40, 0.68))); dw.set(1);
+
+    const fadeOut = 1 - smooth(seg(u, 0.65, 0.71));
+    const dA = smooth(seg(u, 0.06, 0.16)) * fadeOut;
+    const wA = smooth(seg(u, 0.30, 0.40)) * fadeOut;
+    const pA = smooth(seg(u, 0.50, 0.60)) * fadeOut;
+    cWords.visible = wA > 0.01; cWords.pos = [-0.55, 0.25, -0.54]; cWords.scale = [wA, wA, 1];
+    cPic.visible = pA > 0.01; cPic.pos = [-0.14, 0.25, -0.54]; cPic.scale = [pA, pA, 1];
+    cDec.visible = dA > 0.01; cDec.pos = [0.06, 0.39, -0.14]; cDec.scale = [dA, dA, 1];
+
+    link.set(smooth(seg(u, 0.66, 0.79)));
+
+    T.set(seg(u, 0.72, 1.00), 'empty');
+    const bA = smooth(seg(u, 0.83, 0.91));
+    blind.visible = bA > 0.01;
+    blind.pos = [-0.54, 0.17 + 0.005 * Math.sin(u * 20), 0.82];
+    blind.scale = [bA, bA, 1];
   };
-  s.shadowRadius = 1.6; return s;
+  s.shadowRadius = 2.0; return s;
 }
 
-function a6b() { // the arm closes on air
-  const s = stage('cold'), T = task(s.root);
-  const blind = calloutCard('BLIND TO BOWL', '', { accent: '#a8321f', badge: '2-BIT', w: 0.38, h: 0.074, cw: 460 });
-  s.root.add(blind);
-  s.cam = path([[0, [-0.18, 0.28, 1.02], [-0.36, 0.08, 0.28], 40], [1, [-0.26, 0.18, 0.86], [-0.38, 0.08, 0.31], 36]]);
-  s.tick = (u) => {
-    T.set(u, 'empty');
-    const a = smooth(seg(u, 0.45, 0.60));
-    blind.visible = a > 0.01;
-    blind.pos = [-0.58, 0.22 + 0.006 * Math.sin(u * 14), 0.34];
-    blind.scale = [a, a, 1];
-  };
-  return s;
-}
-export const B = { 4: [[1, a4]], 5: [[1, a5]], 6: [[0.65, a6a], [0.35, a6b]] };
+export const B = { 4: [[1, a4]], 5: [[1, a5]], 6: [[1, a6]] };

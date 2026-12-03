@@ -220,3 +220,73 @@ export function polaroid(h = 0.14) {
   g.strokeStyle = '#b98e5a'; g.lineWidth = 14; g.beginPath(); g.moveTo(40, 50); g.lineTo(110, 130); g.lineTo(120, 170); g.stroke();
   const n = new Node(UB, [1, 1, 1, 1]); n.tex = c; n.mode = 1; n.scale = [h * 300 / 360, h, 0.003]; return n;
 }
+
+// Bobby Broccoli documentary evidence sheet: dimmed lines with progressive sweep-highlight on active line(s).
+export function docHighlight(header, lines, { w = 0.44, h = 0.30, accent = '#a8321f', cw = 760, ch = 520 } = {}) {
+  const hi = BRIGHT_ACCENT[accent] || '#ff7b6b';
+  const c = cv(cw, ch), g = c.getContext('2d');
+  const n = new Node(UB, [1, 1, 1, 1]);
+  n.tex = c; n.mode = 1; n.scale = [w, h, 0.006];
+  let lastKey = '';
+  n.set = (active = -1, sweep = 1) => {
+    const sw = Math.max(0, Math.min(1, sweep));
+    const acts = Array.isArray(active) ? active : [active];
+    const key = `${acts.join(',')}|${Math.round(sw * 40)}`;
+    if (key === lastKey) return;
+    lastKey = key;
+    // Deep charcoal archival card with crisp border
+    g.fillStyle = '#181d20'; g.fillRect(0, 0, cw, ch);
+    g.strokeStyle = 'rgba(250,247,240,0.16)'; g.lineWidth = 4; g.strokeRect(4, 4, cw - 8, ch - 8);
+    // Header bar
+    g.fillStyle = hi; g.fillRect(28, 28, 10, 32);
+    g.fillStyle = 'rgba(250,247,240,0.72)'; g.font = `700 24px ${FONT.mono}`; g.textAlign = 'left'; g.textBaseline = 'middle';
+    g.fillText(header, 52, 45);
+    g.fillStyle = 'rgba(250,247,240,0.12)'; g.fillRect(28, 78, cw - 56, 2);
+    // Document body lines
+    const topY = 122, lh = Math.min(62, Math.floor((ch - 148) / Math.max(1, lines.length)));
+    lines.forEach((line, idx) => {
+      const y = topY + idx * lh;
+      const isAct = acts.includes(idx);
+      if (isAct && sw > 0.01) {
+        const bw = (cw - 64) * sw;
+        g.fillStyle = accent === '#2d6a68' ? 'rgba(110, 231, 216, 0.18)' : 'rgba(255, 123, 107, 0.22)';
+        g.fillRect(28, y - lh * 0.42, bw, lh * 0.84);
+        g.fillStyle = hi;
+        g.fillRect(28, y - lh * 0.42, 6, lh * 0.84);
+      }
+      g.font = isAct ? `700 27px ${FONT.display}` : `500 25px ${FONT.mono}`;
+      g.fillStyle = isAct ? `rgba(250, 247, 240, ${0.32 + 0.68 * sw})` : 'rgba(250, 247, 240, 0.24)';
+      g.fillText(line, 46, y);
+    });
+    c._dirty = true;
+  };
+  n.set(-1, 0);
+  return n;
+}
+
+// Self-drawing 3D path across the workbench: segments extend continuously along arc length via set(u).
+export function drawPath3D(points, { r = 0.0032, color = 'teal', overlay = false } = {}) {
+  const g = new Node();
+  if (overlay) g.overlay = true;
+  const segs = [], lens = [];
+  let total = 0;
+  for (let i = 0; i < points.length - 1; i++) {
+    const p0 = points[i], p1 = points[i + 1], l = v3.len(v3.sub(p1, p0));
+    const n = rod(p0, p1, r, color);
+    n.visible = false;
+    g.add(n);
+    segs.push({ n, p0, p1, l0: total, l1: total + l });
+    lens.push(l);
+    total += l;
+  }
+  g.set = (u) => {
+    const d = Math.max(0, Math.min(1, u)) * total;
+    for (const s of segs) {
+      const f = Math.max(0, Math.min(1, (d - s.l0) / (s.l1 - s.l0 || 1e-6)));
+      if (f <= 0.015) { s.n.visible = false; }
+      else { s.n.visible = true; setRod(s.n, s.p0, v3.lerp(s.p0, s.p1, f), r); }
+    }
+  };
+  g.set(0);
+  return g;
+}

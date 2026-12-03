@@ -50,6 +50,9 @@ def audit() -> int:
             # 4. Raw label() in scene files (excluding props/workshop/stage/extras definitions)
             if path.name.startswith("scenes_") and "label(" in line:
                 notes.append(f"[RAW-LABEL] {loc}: raw label() in scene — consider calloutCard() overlay if key info")
+            # 5. Hard 1-frame pop-in check: .visible = ... directly comparing u without a smooth/seg ramp
+            if path.name.startswith("scenes_") and re.search(r"\.visible\s*=[^;]*\bu\s*[<>]=?", line):
+                notes.append(f"[POP-IN] {loc}: hard .visible toggle on raw u — consider easing with smooth(seg(...))")
 
     print(f"Audited {len(list(ROOT.glob('*.js')))} JS files in {ROOT}")
     if issues:

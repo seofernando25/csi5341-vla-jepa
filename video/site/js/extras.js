@@ -1,6 +1,6 @@
 // Props specific to single scenes: pegboards, kitchen scale, agents, belts, tiles, dials, envelopes, the 500-table field.
 import { Node, Batch } from './node.js';
-import { box, cyl, rod, setRod, label, sprite, textCanvas, C, UB, UC, armPose, rng, polaroid } from './props.js';
+import { box, cyl, rod, setRod, label, sprite, textCanvas, calloutCard, C, UB, UC, armPose, rng, polaroid } from './props.js';
 import { assetParts } from './glb.js';
 import { quat, lerp, clamp } from './math.js';
 import { kf } from './stage.js';
@@ -10,16 +10,18 @@ const upright = (cv, w, h, mode = 1) => { const n = new Node(UB, [1, 1, 1, 1]); 
 
 // Pegboard: `ok` teal pegs out of 100, the rest red. set(u) raises pegs one by one.
 export function pegboard(ok, title, sub) {
-  const g = new Node(), b = new Batch(UC, 100), board = box(0.24, 0.012, 0.24, 'kraft_dark', 0, 0.006, 0);
+  const g = new Node(), b = new Batch(UC, 100), board = box(0.24, 0.012, 0.24, 'kraft_dark', 0, 0.014, 0);
   const order = Array.from({ length: 100 }, (_, i) => i), r = rng(ok * 7 + 3);
   for (let i = 99; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [order[i], order[j]] = [order[j], order[i]]; }
   const isOk = new Array(100).fill(false); order.slice(0, ok).forEach((i) => { isOk[i] = true; });
-  g.add(board, b, label(title, 0.026, { font: 'stencil' }).at(0, 0.075, 0.16), label(sub, 0.04, { font: 'marker', color: ok > 50 ? '#2d6a68' : '#a8321f' }).at(0, 0.03, 0.17));
+  const card = calloutCard(sub, title, { accent: ok > 50 ? '#2d6a68' : '#a8321f', w: 0.28, h: 0.074, cw: 460 });
+  card.pos = [-0.14, 0.125, -0.02];
+  g.add(board, b, card);
   g.set = (u) => {
     b.clear();
     for (let i = 0; i < 100; i++) {
       const x = ((i % 10) - 4.5) * 0.021, z = (Math.floor(i / 10) - 4.5) * 0.021, p = clamp(u * 1.6 - i / 100 * 0.6);
-      if (p > 0) b.push([x, 0.012 + 0.012 * p, z], [0, 0, 0, 1], [0.0075, 0.024 * p, 0.0075], isOk[i] ? C.teal : C.red);
+      if (p > 0) b.push([x, 0.020 + 0.012 * p, z], [0, 0, 0, 1], [0.0075, 0.024 * p, 0.0075], isOk[i] ? C.teal : C.red);
     }
   };
   g.set(1);

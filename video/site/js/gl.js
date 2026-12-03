@@ -132,11 +132,27 @@ export class Renderer {
   }
 
   draw(node, shadowPass) {
-    if (!node.inst && (Math.abs(node.scale[0]) < 1e-6 || Math.abs(node.scale[1]) < 1e-6 || Math.abs(node.scale[2]) < 1e-6)) return;
+    const w = node.world;
+    const sx = w[0] * w[0] + w[1] * w[1] + w[2] * w[2], sy = w[4] * w[4] + w[5] * w[5] + w[6] * w[6], sz = w[8] * w[8] + w[9] * w[9] + w[10] * w[10];
+    if (sx < 1e-12 || sy < 1e-12 || sz < 1e-12) return;
     const gl = this.gl, g = this.upload(node.mesh);
     let data, count;
-    if (node.inst) { data = node.inst.data; count = node.inst.count; if (!count) return; }
-    else { data = this.tmp; data.set(node.world, 0); data.set(node.color, 16); count = 1; }
+    if (node.inst) {
+      count = node.inst.count; if (!count) return;
+      const isId = w[0] === 1 && w[5] === 1 && w[10] === 1 && w[15] === 1 && w[12] === 0 && w[13] === 0 && w[14] === 0 && w[1] === 0 && w[2] === 0 && w[4] === 0 && w[6] === 0 && w[8] === 0 && w[9] === 0;
+      if (isId) data = node.inst.data;
+      else {
+        if (!this._instTmp || this._instTmp.length < count * 20) this._instTmp = new Float32Array(count * 20);
+        const src = node.inst.data, dst = this._instTmp, m = this._mTmp || (this._mTmp = new Float32Array(16));
+        for (let i = 0; i < count; i++) {
+          const o = i * 20;
+          m4.mul(w, src.subarray(o, o + 16), m);
+          dst.set(m, o);
+          dst[o + 16] = src[o + 16]; dst[o + 17] = src[o + 17]; dst[o + 18] = src[o + 18]; dst[o + 19] = src[o + 19];
+        }
+        data = dst;
+      }
+    } else { data = this.tmp; data.set(w, 0); data.set(node.color, 16); count = 1; }
     if (!shadowPass) {
       const t = node.tex;
       gl.activeTexture(gl.TEXTURE0);
