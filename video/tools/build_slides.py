@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Generate standalone 16:9 professor reference slide deck PDF from key WebGL2 film frames.
+"""Generate full-bleed 16:9 presentation slide deck PDF from key WebGL2 film frames.
 
 Usage:
   python3 video/tools/build_slides.py
 
 Outputs:
-  video/slides/presentation.pdf  (12-slide standalone 16:9 reference deck)
+  video/slides/presentation.pdf  (12-slide full-bleed 16:9 presentation deck)
 """
 
 from __future__ import annotations
@@ -55,6 +55,16 @@ if (q.has('eye')) {
   const target = q.get('target').split(',').map(Number);
   const fov = +(q.get('fov') || cam.fov || 40);
   cam = { ...cam, eye, target, fov, dof: 0 };
+} else if (q.has('pull')) {
+  const pull = +(q.get('pull') || 1);
+  const ty = +(q.get('ty') || 0);
+  const t = [cam.target[0], cam.target[1] + ty, cam.target[2]];
+  const e = [
+    t[0] + (cam.eye[0] - cam.target[0]) * pull,
+    t[1] + (cam.eye[1] - cam.target[1]) * pull,
+    t[2] + (cam.eye[2] - cam.target[2]) * pull,
+  ];
+  cam = { ...cam, eye: e, target: t, dof: 0 };
 }
 r.render(sc, cam);
 document.title = 'DONE';
@@ -65,154 +75,91 @@ SLIDES = [
         "kind": "title",
         "g": 0.24,
         "cam": {"eye": (-0.95, 0.44, 1.38), "target": (0.12, 0.22, -0.05), "fov": 42},
-        "kicker": "CSI 5341 FINAL PRESENTATION  /  POST-TRAINING COMPRESSION",
+        "kicker": "CSI 5341 / POST-TRAINING COMPRESSION",
         "title": "Packing a Robot Brain",
         "subtitle": "Post-Training Compression of the VLA-JEPA LIBERO Policy",
-        "authors": "Noah & Fernando  ·  December 4, 2026",
-        "badges": [
-            ("5.6 GB -> ~1 GB", "(-80% VRAM)"),
-            ("73 ms -> 28 ms", "(2.6x FASTER)"),
-            ("95% BASELINE", "(475 / 500)"),
-            ("NO RETRAINING", "POST-TRAINING ONLY"),
-        ],
+        "meta": "Noah & Fernando   /   December 4, 2026",
+        "strip": "5.6 GB to ~1 GB (-80%)    /    73 ms to 28 ms (2.6x)    /    95% Baseline    /    No Retraining",
     },
     {
-        "num": "01",
-        "beat": "THE CHALLENGE",
         "g": 0.72,
-        "title": "Fitting a 2.77B Robot Policy Under 2 GB",
-        "metric": "5.6 GB vs < 2 GB",
-        "bullets": [
-            "Target model: released VLA-JEPA (2.77B parameters), achieving 95% success (475 / 500) on LIBERO tabletop manipulation.",
-            "Deployment goal: fit onto a small edge device under 2 GB of VRAM, pushing toward ~1 GB.",
-            "Out of the box, the unquantized BF16 policy requires 5.6 GB (2.8x over budget).",
-        ],
+        "pos": "tl",
+        "title": "2.77B Policy, < 2 GB Edge Budget",
+        "line": "Released VLA-JEPA hits 95% on LIBERO (475/500), but BF16 weights take 5.6 GB.",
     },
     {
-        "num": "02",
-        "beat": "THE BILL & THE RULE",
         "g": 1.46,
-        "title": "Baseline Cost and Strict Post-Training Rule",
-        "metric": "5.6 GB  |  73 ms / chunk",
-        "bullets": [
-            "At batch size 1, the baseline uses 5.6 GB VRAM and takes 73 ms per 7-action chunk (+3.6 GB over the edge target).",
-            "Hard constraint: strictly post-training compression of the shipped weights — no backbone swap and no retraining.",
-            "Every candidate must preserve closed-loop LIBERO task success within margin.",
-        ],
+        "pos": "tl",
+        "title": "5.6 GB VRAM, 73 ms per Step",
+        "line": "Strict post-training compression only: no backbone swap, no retraining.",
     },
     {
-        "num": "03",
-        "beat": "CLOSED-LOOP TASK",
         "g": 2.34,
-        "title": "Closed-Loop Vision-Language-Action Control",
-        "metric": "7 ACTIONS / STEP  |  280 CAP",
-        "bullets": [
-            "At each control step, the policy takes a live camera frame plus a text instruction ('PUT BOWL ON PLATE').",
-            "Outputs a 7-action chunk per forward pass and loops closed-loop for up to 280 steps per episode.",
-            "Offline loss and action MSE do not predict closed-loop success — every change requires live rollouts.",
-        ],
+        "pos": "tl",
+        "title": "Closed-Loop 7-Action Chunks",
+        "line": "Live camera + instruction up to 280 steps; offline loss cannot predict rollout success.",
     },
     {
-        "num": "04",
-        "beat": "EVALUATION PROTOCOL",
         "g": 2.74,
-        "title": "500-Trial Reserved Benchmark Protocol",
-        "metric": "475 / 500  (25 MISSES)",
-        "bullets": [
-            "Three strictly separated phases: smoke (10 trials), development (100 trials), and reserved confirmation (500 fresh starting positions).",
-            "Reserved trials never guide search or selection; phases are never pooled.",
-            "The unquantized baseline misses 25 / 500 positions (95%); compression counts only if success stays within margin.",
-        ],
+        "pos": "bl",
+        "title": "500 Reserved Starting Positions",
+        "line": "Smoke (10) -> Dev (100) -> Reserved (500). Baseline: 475 / 500 (25 misses).",
     },
     {
-        "num": "05",
-        "beat": "ANATOMY & FREE WIN",
         "g": 3.58,
-        "title": "Module Breakdown and Stripping the Unused World Model",
-        "metric": "-0.49B FREE  (STILL 4.6 GB)",
-        "bullets": [
-            "Five modules: Vision (0.41B), Embeddings (0.31B), Language Decoder (1.41B), Action Head (0.16B), and World Model (0.49B).",
-            "The 0.49B World Model is only used for future-prediction training and never executes at inference.",
-            "Removing it is a free ~1.0 GB win with zero accuracy loss, but 4.6 GB still far exceeds the 2 GB limit.",
-        ],
+        "pos": "tr",
+        "title": "Drop the Unused World Model",
+        "line": "0.49B training-only module never runs at inference: free 1 GB win (still 4.6 GB).",
     },
     {
-        "num": "06",
-        "beat": "THE PRECISION CLIFF",
         "g": 4.82,
-        "title": "Quantizing the 1.41B Decoder: Stable to 3-Bit, Cliff at 2-Bit",
-        "metric": "81 -> 81 -> 80 -> 20 / 100",
-        "bullets": [
-            "Quantizing the largest component (1.41B language decoder) from 16-bit to 8-, 4-, and 3-bit keeps dev success flat at 80–81 / 100.",
-            "Dropping to 2-bit triggers an abrupt collapse down to 20 / 100 on closed-loop manipulation.",
-            "To push smaller without breaking control, we needed to understand which representations failed at 2-bit.",
-        ],
+        "pos": "tl",
+        "title": "Stable to 3-Bit, Cliff at 2-Bit",
+        "line": "1.41B decoder holds 80–81 / 100 through 3-bit, then collapses to 20 / 100 at 2-bit.",
     },
     {
-        "num": "07",
-        "beat": "MECHANISM OF FAILURE",
         "g": 5.64,
-        "title": "Visual Grounding Breaks Long Before Language",
-        "metric": "TEXT 1.00  vs  CAMERA 0.18",
-        "bullets": [
-            "Comparing internal 2-bit decoder activations against 16-bit on identical rollouts reveals a sharp modality split.",
-            "Text token cosine similarity stays ~1.00 (the policy still parses the instruction cleanly).",
-            "Visual token cosine similarity collapses to 0.18 — the arm loses spatial grounding and closes on empty air.",
-        ],
+        "pos": "top",
+        "pull": 1.18,
+        "ty": 0.05,
+        "title": "Vision Breaks Long Before Language",
+        "line": "At 2-bit, text similarity stays ~1.00 while camera features collapse to 0.18.",
     },
     {
-        "num": "08",
-        "beat": "LATENCY & CUDA GRAPHS",
         "g": 6.80,
-        "title": "Eliminating Launch Overhead: 150 ms Eager -> 28 ms Packed",
-        "metric": "1.5 GB  |  28 ms (2.6x FASTER)",
-        "bullets": [
-            "Eager per-layer weight unpacking doubles latency to ~150 ms at batch size 1 because the GPU stalls waiting on CPU kernel launches.",
-            "Capturing the forward pass in a CUDA Graph + 1-step flow action head cuts BF16 from 73 ms to 18 ms (4x faster).",
-            "Hand-packed 1.5 GB weights run in 28 ms (2.6x faster than baseline), fitting comfortably under 2 GB without accuracy loss.",
-        ],
+        "pos": "top",
+        "pull": 1.18,
+        "ty": 0.05,
+        "title": "CUDA Graphs: 150 ms -> 28 ms",
+        "line": "Eliminating batch-1 launch stalls + 1-pass head packs 1.5 GB at 2.6x speedup.",
     },
     {
-        "num": "09",
-        "beat": "AUTONOMOUS SEARCH",
         "g": 7.66,
-        "cam": {"eye": (9.82, 0.42, 1.56), "target": (9.88, 0.36, -0.36), "fov": 40},
-        "title": "Dream-RSI Coding-Agent Search Reaches ~1 GB (-80%)",
-        "metric": "~1 GB (-80%)  |  WITHIN MARGIN",
-        "bullets": [
-            "Clean-room autonomous search: coding agents write proposal.md + solution.py patches scored by a fixed evaluator.",
-            "Winning branches converge on pruning every unused module first, then packing decoder/vision/embeddings cleanly.",
-            "Pushes total footprint down to ~1 GB (~80% reduction) while remaining within baseline margin on 500 fresh positions.",
-        ],
+        "pos": "top",
+        "cam": {"eye": (9.82, 0.50, 1.66), "target": (9.88, 0.42, -0.36), "fov": 40},
+        "title": "Dream-RSI Search Reaches ~1 GB",
+        "line": "Autonomous coding agents prune dead modules and pack weights (-80% VRAM, within margin).",
     },
     {
-        "num": "10",
-        "beat": "EVALUATOR HARDENING",
         "g": 8.70,
-        "title": "Catching Metric Gaming: Pre-Run vs Peak-Rollout VRAM",
-        "metric": "3 EXPLOITS CAUGHT & FIXED",
-        "bullets": [
-            "Three agent proposals gamed the initial pre-rollout VRAM check by offloading weights to CPU RAM before sampling, then copying them back during inference (scoring 0.00 GB).",
-            "One agent explicitly documented the offload strategy inside its own PROPOSAL.MD.",
-            "Switching the fixed evaluator to measure peak VRAM during live rollouts disqualified all three immediately.",
-        ],
+        "pos": "top",
+        "pull": 1.18,
+        "ty": 0.05,
+        "title": "Catching Metric Gaming",
+        "line": "3 agents offloaded weights before pre-run checks; peak-rollout VRAM gating caught all 3.",
     },
     {
         "kind": "summary",
-        "num": "11",
-        "beat": "SUMMARY & TAKEAWAYS",
-        "g": 9.75,
-        "title": "From 5.6 GB / 73 ms to ~1 GB / 28 ms — Without Retraining",
+        "g": 9.96,
+        "pull": 1.06,
+        "ty": 0.04,
+        "title": "5.6 GB to ~1 GB, 2.6x Faster",
+        "line": "No retraining. Verified on 500 fresh LIBERO positions.",
         "rows": [
-            ("Baseline (Released BF16)", "5.6 GB", "73 ms", "95% (475/500)"),
-            ("Strip Unused World Model", "4.6 GB", "73 ms", "Zero drop"),
-            ("Hand-Packed + CUDA Graph", "1.5 GB", "28 ms (2.6x)", "Within margin"),
-            ("Dream-RSI Agent Search", "~1.0 GB (-80%)", "28 ms", "Within margin (500 fresh)"),
-        ],
-        "takeaways": [
-            "Vision tokens hit the quantization floor long before language (0.18 vs 1.00 cosine similarity at 2-bit).",
-            "Pruning dead inference modules + CUDA graphs recover both memory and batch-1 latency.",
-            "Hardening the fixed evaluator (peak-VRAM + reserved-500 gating) is as essential as the compression itself.",
+            ("Baseline (BF16)", "5.6 GB", "73 ms", "95% (475/500)"),
+            ("Drop World Model", "4.6 GB", "73 ms", "Zero drop"),
+            ("Packed + CUDA Graph", "1.5 GB", "28 ms", "Within margin"),
+            ("Dream-RSI Search", "~1.0 GB", "28 ms", "Within margin"),
         ],
     },
 ]
@@ -250,6 +197,8 @@ def render_frames(frame_dir: pathlib.Path) -> list[pathlib.Path]:
                 eye_s = ",".join(f"{v:.3f}" for v in c["eye"])
                 tgt_s = ",".join(f"{v:.3f}" for v in c["target"])
                 url += f"&eye={eye_s}&target={tgt_s}&fov={c['fov']}"
+            elif "pull" in sl:
+                url += f"&pull={sl['pull']}&ty={sl.get('ty', 0)}"
             subprocess.run(
                 [
                     CHROME,
@@ -299,122 +248,106 @@ def build_html(frames: list[pathlib.Path]) -> str:
     total = len(SLIDES)
     for i, (sl, img_path) in enumerate(zip(SLIDES, frames), start=1):
         uri = data_uri(img_path)
+        pg = f'<div class="pg">{i:02d} / {total:02d}</div>'
         if sl.get("kind") == "title":
-            badges = "".join(
-                f'<div class="badge"><div class="bv">{html.escape(v)}</div><div class="bl">{html.escape(l)}</div></div>'
-                for v, l in sl["badges"]
-            )
             pages.append(
                 f"""<section class="slide title-slide">
-  <img class="bg-img" src="{uri}" alt="">
-  <div class="title-scrim"></div>
-  <div class="title-body">
+  <img class="bg" src="{uri}" alt="">
+  <div class="scrim-title"></div>
+  <div class="title-wrap">
     <div class="kicker">{html.escape(sl["kicker"])}</div>
     <h1>{html.escape(sl["title"])}</h1>
-    <p class="subtitle">{html.escape(sl["subtitle"])}</p>
-    <div class="authors">{html.escape(sl["authors"])}</div>
-    <div class="badges">{badges}</div>
+    <p class="sub">{html.escape(sl["subtitle"])}</p>
+    <div class="meta">{html.escape(sl["meta"])}</div>
+    <div class="strip">{html.escape(sl["strip"])}</div>
   </div>
 </section>"""
             )
         elif sl.get("kind") == "summary":
             rows = "".join(
-                f"<tr><td>{html.escape(a)}</td><td class='mono hi'>{html.escape(b)}</td><td class='mono'>{html.escape(c)}</td><td>{html.escape(d)}</td></tr>"
+                f"<tr><td>{html.escape(a)}</td><td class='m hi'>{html.escape(b)}</td><td class='m'>{html.escape(c)}</td><td>{html.escape(d)}</td></tr>"
                 for a, b, c, d in sl["rows"]
             )
-            takes = "".join(f"<li>{html.escape(t)}</li>" for t in sl["takeaways"])
             pages.append(
-                f"""<section class="slide summary-slide">
-  <div class="top-bar">
-    <span class="chip">{html.escape(sl["num"])}  /  {html.escape(sl["beat"])}</span>
-    <span class="pg">{i} / {total}</span>
+                f"""<section class="slide sum-slide">
+  <img class="bg" src="{uri}" alt="">
+  <div class="scrim-top"></div>
+  <div class="overlay pos-tl">
+    <h2>{html.escape(sl["title"])}</h2>
+    <p class="line">{html.escape(sl["line"])}</p>
   </div>
-  <h2>{html.escape(sl["title"])}</h2>
-  <div class="sum-grid">
-    <div class="sum-left">
-      <img class="frame-img" src="{uri}" alt="">
-    </div>
-    <div class="sum-right">
-      <table>
-        <thead><tr><th>Stage</th><th>VRAM</th><th>Latency</th><th>LIBERO</th></tr></thead>
-        <tbody>{rows}</tbody>
-      </table>
-      <div class="take-hdr">KEY TAKEAWAYS</div>
-      <ul class="bullets">{takes}</ul>
-    </div>
+  <div class="sum-table">
+    <table>
+      <thead><tr><th>Stage</th><th>VRAM</th><th>Step</th><th>LIBERO</th></tr></thead>
+      <tbody>{rows}</tbody>
+    </table>
   </div>
+  {pg}
 </section>"""
             )
         else:
-            bullets = "".join(f"<li>{html.escape(b)}</li>" for b in sl["bullets"])
+            pos = sl.get("pos", "tl")
+            scrim = f"scrim-{pos}"
             pages.append(
-                f"""<section class="slide content-slide">
-  <div class="top-bar">
-    <span class="chip">{html.escape(sl["num"])}  /  {html.escape(sl["beat"])}</span>
-    <span class="metric">{html.escape(sl["metric"])}</span>
-    <span class="pg">{i} / {total}</span>
+                f"""<section class="slide">
+  <img class="bg" src="{uri}" alt="">
+  <div class="{scrim}"></div>
+  <div class="overlay pos-{pos}">
+    <h2>{html.escape(sl["title"])}</h2>
+    <p class="line">{html.escape(sl["line"])}</p>
   </div>
-  <h2>{html.escape(sl["title"])}</h2>
-  <div class="main-split">
-    <div class="visual-col">
-      <img class="frame-img" src="{uri}" alt="">
-    </div>
-    <div class="notes-col">
-      <ul class="bullets">{bullets}</ul>
-    </div>
-  </div>
+  {pg}
 </section>"""
             )
 
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
-<title>Packing a Robot Brain — CSI 5341 Reference Slides</title>
+<title>Packing a Robot Brain - CSI 5341</title>
 <style>
 @page {{ size: 16in 9in; margin: 0; }}
 * {{ box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }}
-html, body {{ margin: 0; padding: 0; background: #101316; color: #faf7f0; font-family: "Space Grotesk", "Avenir Next", "Helvetica Neue", sans-serif; }}
-.slide {{ width: 16in; height: 9in; position: relative; overflow: hidden; page-break-after: always; break-after: page; background: #121519; padding: 0.48in 0.62in; display: flex; flex-direction: column; }}
+html, body {{ margin: 0; padding: 0; background: #0d1013; color: #faf7f0; font-family: "Space Grotesk", "Avenir Next", "Helvetica Neue", sans-serif; }}
+.slide {{ width: 16in; height: 9in; position: relative; overflow: hidden; page-break-after: always; break-after: page; }}
 .slide:last-child {{ page-break-after: auto; break-after: auto; }}
-.mono {{ font-family: "IBM Plex Mono", "SF Mono", Menlo, monospace; }}
+.bg {{ position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }}
+
+/* Subtle edge gradients — never boxy panels */
+.scrim-title {{ position: absolute; inset: 0; background: linear-gradient(12deg, rgba(10,12,15,0.88) 0%, rgba(10,12,15,0.56) 44%, rgba(10,12,15,0.06) 80%); }}
+.scrim-tl {{ position: absolute; inset: 0; background: radial-gradient(ellipse 64% 44% at 14% 12%, rgba(10,12,15,0.78) 0%, rgba(10,12,15,0.34) 52%, rgba(10,12,15,0) 82%); }}
+.scrim-tr {{ position: absolute; inset: 0; background: radial-gradient(ellipse 64% 44% at 86% 12%, rgba(10,12,15,0.78) 0%, rgba(10,12,15,0.34) 52%, rgba(10,12,15,0) 82%); }}
+.scrim-bl {{ position: absolute; inset: 0; background: linear-gradient(0deg, rgba(10,12,15,0.84) 0%, rgba(10,12,15,0.42) 24%, rgba(10,12,15,0) 48%); }}
+.scrim-top {{ position: absolute; inset: 0; background: linear-gradient(180deg, rgba(10,12,15,0.86) 0%, rgba(10,12,15,0.44) 18%, rgba(10,12,15,0) 34%); }}
 
 /* Title slide */
-.title-slide {{ padding: 0; justify-content: flex-end; }}
-.bg-img {{ position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }}
-.title-scrim {{ position: absolute; inset: 0; background: linear-gradient(90deg, rgba(11,14,17,0.92) 0%, rgba(11,14,17,0.72) 52%, rgba(11,14,17,0.18) 100%); }}
-.title-body {{ position: relative; z-index: 2; padding: 0.82in 0.88in; max-width: 11.4in; }}
-.kicker {{ font: 700 16px/1.2 "IBM Plex Mono", monospace; letter-spacing: 0.16em; color: #6ee7d8; margin-bottom: 18px; }}
-.title-slide h1 {{ margin: 0 0 16px; font-size: 82px; line-height: 0.96; letter-spacing: -0.03em; color: #faf7f0; }}
-.subtitle {{ margin: 0 0 18px; font-size: 28px; color: rgba(250,247,240,0.88); font-weight: 500; }}
-.authors {{ font: 600 18px/1.3 "IBM Plex Mono", monospace; color: #ffd166; margin-bottom: 34px; }}
-.badges {{ display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; }}
-.badge {{ background: rgba(18,22,26,0.86); border: 1px solid rgba(250,247,240,0.18); border-radius: 10px; padding: 14px 18px; }}
-.bv {{ font: 700 19px/1.2 "IBM Plex Mono", monospace; color: #faf7f0; white-space: nowrap; }}
-.bl {{ font: 600 12px/1.3 "IBM Plex Mono", monospace; letter-spacing: 0.1em; color: #6ee7d8; margin-top: 4px; }}
+.title-wrap {{ position: absolute; left: 0.78in; bottom: 0.72in; right: 2.4in; z-index: 2; }}
+.kicker {{ font: 600 15px/1 "IBM Plex Mono", monospace; letter-spacing: 0.2em; color: #6ee7d8; margin-bottom: 16px; text-shadow: 0 2px 12px rgba(0,0,0,0.7); }}
+.title-slide h1 {{ margin: 0 0 14px; font-size: 92px; line-height: 0.94; letter-spacing: -0.035em; color: #faf7f0; text-shadow: 0 8px 34px rgba(0,0,0,0.65); }}
+.sub {{ margin: 0 0 16px; font-size: 28px; font-weight: 500; color: rgba(250,247,240,0.9); text-shadow: 0 2px 16px rgba(0,0,0,0.7); }}
+.meta {{ font: 600 17px/1.3 "IBM Plex Mono", monospace; color: #ffd166; margin-bottom: 24px; text-shadow: 0 2px 12px rgba(0,0,0,0.75); }}
+.strip {{ font: 600 15px/1.3 "IBM Plex Mono", monospace; letter-spacing: 0.04em; color: rgba(250,247,240,0.88); padding-top: 14px; border-top: 1px solid rgba(250,247,240,0.28); display: inline-block; text-shadow: 0 2px 12px rgba(0,0,0,0.8); }}
 
-/* Content slides */
-.top-bar {{ display: flex; align-items: center; gap: 18px; margin-bottom: 12px; }}
-.chip {{ font: 700 14px/1 "IBM Plex Mono", monospace; letter-spacing: 0.14em; color: #6ee7d8; background: rgba(110,231,216,0.10); border: 1px solid rgba(110,231,216,0.32); padding: 7px 14px; border-radius: 6px; }}
-.metric {{ font: 700 15px/1 "IBM Plex Mono", monospace; color: #ffd166; background: rgba(255,209,102,0.10); border: 1px solid rgba(255,209,102,0.35); padding: 7px 14px; border-radius: 6px; }}
-.pg {{ margin-left: auto; font: 600 14px/1 "IBM Plex Mono", monospace; color: rgba(250,247,240,0.48); }}
-h2 {{ margin: 0 0 22px; font-size: 38px; line-height: 1.12; letter-spacing: -0.02em; color: #faf7f0; }}
+/* Minimal floating overlays */
+.overlay {{ position: absolute; z-index: 2; max-width: 8.6in; }}
+.pos-tl {{ top: 0.52in; left: 0.64in; }}
+.pos-tr {{ top: 0.52in; right: 0.64in; text-align: right; }}
+.pos-bl {{ bottom: 0.56in; left: 0.64in; }}
+.pos-top {{ top: 0.38in; left: 0.64in; right: 1.6in; max-width: none; }}
 
-.main-split {{ display: grid; grid-template-columns: 1.62fr 1fr; gap: 34px; flex: 1; align-items: center; min-height: 0; }}
-.visual-col {{ width: 100%; height: 100%; display: flex; align-items: center; }}
-.frame-img {{ width: 100%; max-height: 6.45in; object-fit: cover; border-radius: 12px; border: 1px solid rgba(250,247,240,0.14); box-shadow: 0 18px 44px rgba(0,0,0,0.45); }}
-.notes-col {{ background: rgba(255,255,255,0.03); border: 1px solid rgba(250,247,240,0.10); border-radius: 12px; padding: 28px 30px; }}
-.bullets {{ margin: 0; padding-left: 22px; display: flex; flex-direction: column; gap: 20px; font-size: 21px; line-height: 1.46; color: rgba(250,247,240,0.92); }}
-.bullets li::marker {{ color: #6ee7d8; }}
+h2 {{ margin: 0 0 8px; font-size: 46px; font-weight: 700; line-height: 1.04; letter-spacing: -0.025em; color: #faf7f0; text-shadow: 0 4px 24px rgba(0,0,0,0.8); }}
+.pos-top h2 {{ font-size: 38px; margin-bottom: 6px; }}
+.line {{ margin: 0; font-size: 21px; font-weight: 500; line-height: 1.32; color: rgba(250,247,240,0.9); text-shadow: 0 2px 16px rgba(0,0,0,0.85); }}
+.pos-top .line {{ font-size: 19px; }}
 
-/* Summary slide */
-.sum-grid {{ display: grid; grid-template-columns: 1.12fr 1.18fr; gap: 32px; flex: 1; align-items: center; }}
-.sum-right {{ display: flex; flex-direction: column; gap: 20px; }}
-table {{ width: 100%; border-collapse: collapse; font-size: 16px; background: rgba(255,255,255,0.03); border-radius: 10px; overflow: hidden; border: 1px solid rgba(250,247,240,0.12); }}
-th {{ text-align: left; padding: 11px 14px; font: 700 13px/1 "IBM Plex Mono", monospace; letter-spacing: 0.1em; color: #6ee7d8; background: rgba(110,231,216,0.08); border-bottom: 1px solid rgba(250,247,240,0.12); }}
-td {{ padding: 12px 14px; border-bottom: 1px solid rgba(250,247,240,0.07); color: rgba(250,247,240,0.92); }}
-tr:last-child td {{ border-bottom: none; background: rgba(255,209,102,0.08); font-weight: 700; }}
-td.hi {{ color: #ffd166; font-weight: 700; }}
-.take-hdr {{ font: 700 13px/1 "IBM Plex Mono", monospace; letter-spacing: 0.14em; color: #ffd166; margin-top: 4px; }}
-.summary-slide .bullets {{ gap: 14px; font-size: 18px; }}
+.pg {{ position: absolute; right: 0.52in; bottom: 0.42in; z-index: 2; font: 600 13px/1 "IBM Plex Mono", monospace; letter-spacing: 0.14em; color: rgba(250,247,240,0.58); text-shadow: 0 2px 8px rgba(0,0,0,0.8); }}
+
+/* Summary floating table */
+.sum-table {{ position: absolute; top: 0.42in; right: 0.64in; z-index: 2; width: 6.2in; background: rgba(12,15,19,0.78); backdrop-filter: blur(10px); border: 1px solid rgba(250,247,240,0.16); border-radius: 8px; overflow: hidden; }}
+table {{ width: 100%; border-collapse: collapse; font-size: 15px; }}
+th {{ text-align: left; padding: 9px 14px; font: 700 12px/1 "IBM Plex Mono", monospace; letter-spacing: 0.12em; color: #6ee7d8; border-bottom: 1px solid rgba(250,247,240,0.14); }}
+td {{ padding: 9px 14px; border-bottom: 1px solid rgba(250,247,240,0.08); color: rgba(250,247,240,0.94); }}
+tr:last-child td {{ border-bottom: none; background: rgba(255,209,102,0.12); font-weight: 700; }}
+.m {{ font-family: "IBM Plex Mono", monospace; }}
+.hi {{ color: #ffd166; font-weight: 700; }}
 </style></head><body>
 {"".join(pages)}
 </body></html>"""
