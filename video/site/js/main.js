@@ -51,7 +51,18 @@ const begin = () => p.play();
 const adv = () => { if (!p.started) return begin(); if (p.waiting) { p.waiting = false; p.audio[p.beat].play(); p.emit(); return; } p.next(); hint('next segment'); };
 $('play').onclick = () => (p.started ? p.toggle() : begin());
 $('next').onclick = adv; $('prev').onclick = () => p.prev();
-$('cc').onclick = () => $('cap').classList.toggle('off');
+const storeGet = (k) => { try { const v = localStorage.getItem(k); if (v !== null) return v; } catch {} try { return sessionStorage.getItem(k); } catch {} return null; };
+const storeSet = (k, v) => { try { localStorage.setItem(k, v); } catch {} try { sessionStorage.setItem(k, v); } catch {} };
+
+// Preferences (default: muted, subtitles off, 1x speed; persisted in localStorage)
+let ccOn = storeGet('vla-cc') === '1';
+const applyCC = (save = false) => {
+  $('cap').classList.toggle('off', !ccOn);
+  $('cc').setAttribute('aria-pressed', String(ccOn));
+  if (save) storeSet('vla-cc', ccOn ? '1' : '0');
+};
+applyCC();
+$('cc').onclick = () => { ccOn = !ccOn; applyCC(true); hint(ccOn ? 'subtitles on (C)' : 'subtitles off (C)'); };
 $('fs').onclick = () => {
   const el = document.documentElement;
   const fsEl = document.fullscreenElement || document.webkitFullscreenElement;
@@ -60,29 +71,32 @@ $('fs').onclick = () => {
   if (req) { Promise.resolve(req.call(el)).catch(() => hint('Safari: tap aA -> Hide Toolbar or Add to Home Screen')); }
   else { clearTimeout(idle); document.body.classList.remove('ui'); hint('iPhone Safari: tap aA -> Hide Toolbar, or Share -> Add to Home Screen'); }
 };
-$('spd').onclick = () => p.setSpeed({ 1: 1.25, 1.25: 0.85, 0.85: 1 }[p.speed] ?? 1);
+const rawSpd = Number(storeGet('vla-spd'));
+if (rawSpd === 0.85 || rawSpd === 1 || rawSpd === 1.25) p.setSpeed(rawSpd);
+$('spd').onclick = () => { const next = { 1: 1.25, 1.25: 0.85, 0.85: 1 }[p.speed] ?? 1; p.setSpeed(next); storeSet('vla-spd', String(next)); };
 $('bar').onclick = (e) => p.seek((e.offsetX / $('bar').clientWidth) * p.total);
-const storeGet = (k) => { try { const v = localStorage.getItem(k); if (v !== null) return v; } catch {} try { return sessionStorage.getItem(k); } catch {} return null; };
-const storeSet = (k, v) => { try { localStorage.setItem(k, v); } catch {} try { sessionStorage.setItem(k, v); } catch {} };
 const rawVol = storeGet('vla-vol');
 let vol = rawVol === null || rawVol === '' ? 1 : Number(rawVol);
 if (!Number.isFinite(vol)) vol = 1;
 vol = Math.min(1, Math.max(0, vol));
-let muted = storeGet('vla-mute') === '1';
+const rawMute = storeGet('vla-mute');
+let muted = rawMute === null ? true : rawMute === '1';
 const ICO_ON = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M19 5a10 10 0 0 1 0 14"/></svg>';
 const ICO_OFF = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>';
-const applyVol = () => {
+const applyVol = (save = false) => {
   const silent = muted || vol <= 0;
   p.setVolume(vol, muted);
   $('mute').innerHTML = silent ? ICO_OFF : ICO_ON;
   $('mute').setAttribute('aria-pressed', String(silent));
   const shown = String(silent ? 0 : vol);
   if ($('vol').value !== shown) $('vol').value = shown;
-  storeSet('vla-vol', String(vol));
-  storeSet('vla-mute', muted ? '1' : '0');
+  if (save) {
+    storeSet('vla-vol', String(vol));
+    storeSet('vla-mute', muted ? '1' : '0');
+  }
 };
-$('mute').onclick = () => { const wasMuted = muted || vol <= 0; muted = !wasMuted; if (!muted && vol <= 0) vol = 0.8; applyVol(); hint(muted ? 'muted (M)' : 'sound on'); };
-const onVol = (e) => { const v = Number(e.target.value); if (!Number.isFinite(v)) return; vol = Math.min(1, Math.max(0, v)); muted = vol <= 0; applyVol(); };
+$('mute').onclick = () => { const wasMuted = muted || vol <= 0; muted = !wasMuted; if (!muted && vol <= 0) vol = 0.8; applyVol(true); hint(muted ? 'muted (M)' : 'sound on'); };
+const onVol = (e) => { const v = Number(e.target.value); if (!Number.isFinite(v)) return; vol = Math.min(1, Math.max(0, v)); muted = vol <= 0; applyVol(true); };
 $('vol').addEventListener('input', onVol);
 $('vol').addEventListener('change', (e) => { onVol(e); e.target.blur(); });
 applyVol();

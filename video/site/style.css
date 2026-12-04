@@ -18,6 +18,7 @@ body.ui #ui,#ui:focus-within{opacity:1;pointer-events:auto}
 #ticks i{position:absolute;top:-3px;width:2px;height:11px;background:rgba(255,255,255,.55)}
 #row{display:flex;gap:10px;align-items:center;font-size:14px}.sp{flex:1}
 button{background:none;border:1px solid rgba(255,255,255,.3);color:inherit;border-radius:6px;padding:4px 10px;font:inherit;cursor:pointer}button:hover{background:rgba(255,255,255,.15)}
+#cc[aria-pressed="false"]{opacity:.52}#cc[aria-pressed="true"]{border-color:#ffd166;color:#ffd166}
 #title{opacity:.75;margin-left:8px}
 #hint{position:fixed;top:16px;right:20px;background:rgba(30,24,18,.75);color:#ffd99a;padding:6px 14px;border-radius:20px;font-size:14px;opacity:0;transition:opacity .4s;pointer-events:none}#hint.on{opacity:1}
 

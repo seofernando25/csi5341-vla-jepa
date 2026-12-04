@@ -24,7 +24,7 @@ function stabilize(st, raw, dt, snap, wEye = 7.5, wTgt = 9.5) {
 export class Player extends EventTarget {
   constructor(canvas, timeline) {
     super();
-    this.r = new Renderer(canvas); this.tl = timeline; this.beat = 0; this.gentle = false; this.speed = 1; this.volume = 1; this.muted = false; this.paused = true; this.started = false;
+    this.r = new Renderer(canvas); this.tl = timeline; this.beat = 0; this.gentle = false; this.speed = 1; this.volume = 1; this.muted = true; this.paused = true; this.started = false;
     this.world = buildWorld();
     this.r.warmup(this.world);
     this.qaDuration = this.world.qaDuration || 120.0;
