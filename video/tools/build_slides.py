@@ -320,11 +320,11 @@ html, body {{ margin: 0; padding: 0; background: #0d1013; color: #faf7f0; font-f
 
 /* Title slide */
 .title-wrap {{ position: absolute; left: 0.78in; bottom: 0.72in; right: 2.4in; z-index: 2; }}
-.kicker {{ font: 600 15px/1 "IBM Plex Mono", monospace; letter-spacing: 0.2em; color: #6ee7d8; margin-bottom: 16px; text-shadow: 0 2px 12px rgba(0,0,0,0.7); }}
-.title-slide h1 {{ margin: 0 0 14px; font-size: 92px; line-height: 0.94; letter-spacing: -0.035em; color: #faf7f0; text-shadow: 0 8px 34px rgba(0,0,0,0.65); }}
-.sub {{ margin: 0 0 16px; font-size: 28px; font-weight: 500; color: rgba(250,247,240,0.9); text-shadow: 0 2px 16px rgba(0,0,0,0.7); }}
-.meta {{ font: 600 17px/1.3 "IBM Plex Mono", monospace; color: #ffd166; margin-bottom: 24px; text-shadow: 0 2px 12px rgba(0,0,0,0.75); }}
-.strip {{ font: 600 15px/1.3 "IBM Plex Mono", monospace; letter-spacing: 0.04em; color: rgba(250,247,240,0.88); padding-top: 14px; border-top: 1px solid rgba(250,247,240,0.28); display: inline-block; text-shadow: 0 2px 12px rgba(0,0,0,0.8); }}
+.kicker {{ font: 600 15px/1 "IBM Plex Mono", monospace; letter-spacing: 0.2em; color: #6ee7d8; margin-bottom: 16px; }}
+.title-slide h1 {{ margin: 0 0 14px; font-size: 92px; line-height: 0.94; letter-spacing: -0.035em; color: #faf7f0; }}
+.sub {{ margin: 0 0 16px; font-size: 28px; font-weight: 500; color: rgba(250,247,240,0.9); }}
+.meta {{ font: 600 17px/1.3 "IBM Plex Mono", monospace; color: #ffd166; margin-bottom: 24px; }}
+.strip {{ font: 600 15px/1.3 "IBM Plex Mono", monospace; letter-spacing: 0.04em; color: rgba(250,247,240,0.88); padding-top: 14px; border-top: 1px solid rgba(250,247,240,0.28); display: inline-block; }}
 
 /* Minimal floating overlays */
 .overlay {{ position: absolute; z-index: 2; max-width: 8.6in; }}
@@ -333,15 +333,15 @@ html, body {{ margin: 0; padding: 0; background: #0d1013; color: #faf7f0; font-f
 .pos-bl {{ bottom: 0.56in; left: 0.64in; }}
 .pos-top {{ top: 0.38in; left: 0.64in; right: 1.6in; max-width: none; }}
 
-h2 {{ margin: 0 0 8px; font-size: 46px; font-weight: 700; line-height: 1.04; letter-spacing: -0.025em; color: #faf7f0; text-shadow: 0 4px 24px rgba(0,0,0,0.8); }}
+h2 {{ margin: 0 0 8px; font-size: 46px; font-weight: 700; line-height: 1.04; letter-spacing: -0.025em; color: #faf7f0; }}
 .pos-top h2 {{ font-size: 38px; margin-bottom: 6px; }}
-.line {{ margin: 0; font-size: 21px; font-weight: 500; line-height: 1.32; color: rgba(250,247,240,0.9); text-shadow: 0 2px 16px rgba(0,0,0,0.85); }}
+.line {{ margin: 0; font-size: 21px; font-weight: 500; line-height: 1.32; color: rgba(250,247,240,0.9); }}
 .pos-top .line {{ font-size: 19px; }}
 
-.pg {{ position: absolute; right: 0.52in; bottom: 0.42in; z-index: 2; font: 600 13px/1 "IBM Plex Mono", monospace; letter-spacing: 0.14em; color: rgba(250,247,240,0.58); text-shadow: 0 2px 8px rgba(0,0,0,0.8); }}
+.pg {{ position: absolute; right: 0.52in; bottom: 0.42in; z-index: 2; font: 600 13px/1 "IBM Plex Mono", monospace; letter-spacing: 0.14em; color: rgba(250,247,240,0.62); }}
 
 /* Summary floating table */
-.sum-table {{ position: absolute; top: 0.42in; right: 0.64in; z-index: 2; width: 6.2in; background: rgba(12,15,19,0.78); backdrop-filter: blur(10px); border: 1px solid rgba(250,247,240,0.16); border-radius: 8px; overflow: hidden; }}
+.sum-table {{ position: absolute; top: 0.42in; right: 0.64in; z-index: 2; width: 6.2in; background: rgba(12,15,19,0.84); border: 1px solid rgba(250,247,240,0.16); border-radius: 8px; overflow: hidden; }}
 table {{ width: 100%; border-collapse: collapse; font-size: 15px; }}
 th {{ text-align: left; padding: 9px 14px; font: 700 12px/1 "IBM Plex Mono", monospace; letter-spacing: 0.12em; color: #6ee7d8; border-bottom: 1px solid rgba(250,247,240,0.14); }}
 td {{ padding: 9px 14px; border-bottom: 1px solid rgba(250,247,240,0.08); color: rgba(250,247,240,0.94); }}
