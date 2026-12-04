@@ -1,134 +1,116 @@
 // Beats 7-10.
 import { stage, task, LAYOUT, GB, kf, path } from './stage.js';
 import { tower, setThin, shippingBox, label, calloutCard, docHighlight, drawPath3D, box, cyl, rod, receipt } from './props.js';
-import { agent, flag, kitchenScale, envelope } from './extras.js';
+import { agent, flag, kitchenScale, cvs } from './extras.js';
 import { Node } from './node.js';
 import { quat, smooth, seg, lerp } from './math.js';
 import { rng } from './props.js';
 
-const BOXH = GB * 4, PACKED = 0.226;
+const BOXH = GB * 2, PACKED = 0.226;
 
-function a7() { // Continuous Bobby Broccoli 3-station glide: dispatch gantry (left) -> music-box CUDA graph (center) -> packed 1.5 GB fit + arm (right)
-  const s = stage('warm', { w: 10, d: 4.5, mat: false, props: false }), r = rng(7);
-  // Subtle mat pads under each station so the wide bench stays grounded without mat-edge clipping
+function a7() { // Top-down GPU execution profiler (UNPACK + GPU IDLE 2x SLOWER -> CUDA GRAPH 1/4 TIME) -> swoop right to 1.5 GB fit inside < 2 GB edge box
+  const s = stage('warm', { w: 10, d: 5, mat: false, props: false });
   s.root.add(
-    box(1.9, 0.006, 1.5, 'mat', -1.75, 0.003, 0.0),
-    box(1.5, 0.006, 1.5, 'mat', 0.0, 0.003, 0.0),
-    box(2.1, 0.006, 1.5, 'mat', 1.85, 0.003, 0.0),
+    box(1.9, 0.006, 1.4, 'mat', -0.75, 0.003, 0.0),
+    box(2.1, 0.006, 1.5, 'mat', 1.55, 0.003, 0.0),
   );
 
-  // ---- Station 1 (left, centered at x = -1.75): CPU-to-GPU dispatch queue ----
-  const x1 = -1.75, rows = 5, cols = 14, env = [];
-  s.root.add(box(0.82, 0.006, 0.44, 'kraft_dark', x1 - 0.18, 0.009, 0.02));
-  for (let i = 0; i < rows * cols; i++) {
-    const row = Math.floor(i / cols), c = i % cols, e = envelope();
-    e.home = [x1 + (row % 2 ? -0.52 + c * 0.05 : 0.14 - c * 0.05), 0.015, -0.12 + row * 0.07];
-    e.rot = quat.euler(0, (r() - 0.5) * 0.22, 0);
-    env.push(e); s.root.add(e);
-  }
-  const gantry = new Node(), head = new Node();
-  const steel = (n) => Object.assign(n, { mat: [0.35, 0.85, 0] });
-  gantry.add(
-    steel(cyl(0.008, 0.14, [0.5, 0.52, 0.56, 1], x1 - 0.58, 0.076, 0.02)),
-    steel(cyl(0.008, 0.14, [0.5, 0.52, 0.56, 1], x1 + 0.22, 0.076, 0.02)),
-    steel(box(0.84, 0.014, 0.016, [0.42, 0.45, 0.48, 1], x1 - 0.18, 0.142, 0.02)),
-  );
-  head.add(
-    steel(box(0.05, 0.024, 0.036, [0.22, 0.24, 0.28, 1], 0, 0.142, 0)),
-    steel(cyl(0.006, 0.09, [0.65, 0.67, 0.7, 1], 0, 0.09, 0)),
-    box(0.044, 0.014, 0.032, 'red', 0, 0.038, 0),
-  );
-  const gpuBox = shippingBox({ h: BOXH, text: '4 GB' }).at(x1 + 0.56, 0.008, -0.06);
-  const cTitle = calloutCard('TINY JOBS', '', { accent: '#a8321f', badge: '2× SLOWER', w: 0.50, h: 0.076, cw: 540 });
-  const cIdle = calloutCard('GPU IDLE', '', { accent: '#a8321f', w: 0.28, h: 0.066, cw: 320 });
+  // Station 1 (left): Top-down GPU execution profiler timeline board
+  const tcv = cvs(1280, 640), tg = tcv.getContext('2d');
+  const prof = box(1.42, 0.012, 0.72, [1, 1, 1, 1], -0.75, 0.014, 0.0);
+  prof.tex = tcv; prof.mode = 1; prof.mat = [0.35, 0, 0.25];
 
-  // Connector 1: dispatch -> music-box roll
-  const link1 = drawPath3D([[x1 + 0.74, 0.014, -0.04], [-0.62, 0.014, -0.04], [-0.28, 0.014, 0.00]], { r: 0.0034, color: 'orange' });
+  // Self-drawing teal connector from profiler to the packed < 2 GB edge box on the right
+  const link = drawPath3D([[-0.02, 0.020, 0.00], [0.46, 0.020, 0.00], [0.92, 0.020, -0.06]], { r: 0.0036, color: 'teal' });
 
-  // ---- Station 2 (center, x = 0): music-box CUDA graph ----
-  const g2 = new Node(), roll = new Node(), r2 = rng(3);
-  roll.add(cyl(0.07, 0.3, 'kraft'));
-  roll.rot = quat.euler(0, 0, Math.PI / 2); roll.pos = [0, 0.126, 0];
-  for (let i = 0; i < 40; i++) {
-    const a = r2() * 6.28, x = (r2() - 0.5) * 0.26;
-    const pin = box(0.008, 0.02, 0.008, 'brass', Math.sin(a) * 0.07, x, Math.cos(a) * 0.07);
-    roll.add(pin);
-  }
-  const crank = new Node();
-  crank.add(rod([0, 0, 0], [0.09, 0, 0], 0.008, 'ink'), cyl(0.012, 0.03, 'red', 0.09, 0, 0));
-  crank.pos = [0.2, 0.126, 0];
-  g2.add(box(0.5, 0.05, 0.2, 'kraft_dark', 0, 0.031, 0), box(0.06, 0.012, 0.18, 'chip', 0, 0.076, 0.0), roll, crank);
-  const barB = box(0.5, 0.012, 0.036, 'chip', 0, 0.012, 0.30), bar = box(0.5, 0.016, 0.032, 'teal', 0, 0.016, 0.30);
-  const cHead = calloutCard('CUDA GRAPH', '', { accent: '#2d6a68', badge: '1/4 TIME', w: 0.48, h: 0.074, cw: 520 });
-  const cTime = calloutCard('4× FASTER', '', { accent: '#2d6a68', w: 0.28, h: 0.064, cw: 320 });
-
-  // Connector 2: music-box roll -> packed 1.5 GB fit
-  const link2 = drawPath3D([[0.28, 0.014, 0.02], [0.76, 0.014, 0.02], [1.14, 0.014, -0.04]], { r: 0.0034, color: 'teal' });
-
-  // ---- Station 3 (right, centered at x = 1.85): packed 1.5 GB tower drops into 4 GB box + arm finishes ----
-  const x3 = 1.85;
+  // Station 2 (right): packed 1.5 GB tower drops cleanly inside the < 2 GB edge box + arm completes bowl
+  const xR = 1.55;
   const bx3 = shippingBox({ h: BOXH, cutaway: true, text: '' }), tw3 = tower({ thin: PACKED, w: 0.24, d: 0.2, labels: false });
-  const T3 = task(s.root, { at: [x3, 0, 0] });
-  bx3.pos = [x3 + LAYOUT.box[0] - 0.1, 0.008, -0.1];
+  const T3 = task(s.root, { at: [xR, 0, 0] });
+  bx3.pos = [xR + LAYOUT.box[0] - 0.14, 0.008, -0.1];
   tw3.pos = [bx3.pos[0], 0.014, -0.1];
   const mk = box(0.34, 0.004, 0.004, 'teal', bx3.pos[0], GB * 1.5, 0.06); mk.overlay = true; mk.shadow = false;
-  const cFit = calloutCard('1.5 GB', '', { accent: '#2d6a68', badge: 'FITS 4 GB', w: 0.34, h: 0.072, cw: 400 });
+  const cFit = calloutCard('1.5 GB', '', { accent: '#2d6a68', badge: 'FITS < 2 GB', w: 0.38, h: 0.072, cw: 440 });
 
-  s.root.add(gantry, head, gpuBox, cTitle, cIdle, link1, g2, barB, bar, cHead, cTime, link2, bx3, tw3, mk, cFit);
+  s.root.add(prof, link, bx3, tw3, mk, cFit);
+
+  let lastK = -1;
+  const drawProfiler = (u) => {
+    const key = Math.round(u * 100);
+    if (key === lastK) return;
+    lastK = key;
+    const W = 1280, H = 640, x0 = 60, x1 = 1210, span = x1 - x0;
+    tg.fillStyle = '#14191d'; tg.fillRect(0, 0, W, H);
+    tg.strokeStyle = 'rgba(250,247,240,0.14)'; tg.lineWidth = 4; tg.strokeRect(4, 4, W - 8, H - 8);
+
+    tg.fillStyle = '#faf7f0'; tg.font = '700 28px "Space Grotesk",sans-serif'; tg.textAlign = 'left'; tg.textBaseline = 'middle';
+    tg.fillText('GPU EXECUTION TIMELINE  /  SINGLE-ROBOT STEP', 56, 52);
+
+    // Row 1: Eager unpack + CPU launch gaps (u = 0.04..0.42)
+    const r1 = smooth(seg(u, 0.04, 0.36));
+    tg.fillStyle = '#ff7b6b'; tg.font = '700 22px "IBM Plex Mono",monospace';
+    tg.fillText('EAGER UNPACK  (CPU LAUNCH OVERHEAD)', 56, 134);
+    tg.fillStyle = 'rgba(255,92,77,0.14)'; tg.fillRect(x0, 166, span * r1, 96);
+    const nK = 18;
+    for (let i = 0; i < nK; i++) {
+      const f = i / nK;
+      if (f > r1) break;
+      const kx = x0 + f * span, kw = span / nK;
+      // Red idle wait gap
+      tg.fillStyle = 'rgba(255,92,77,0.34)'; tg.fillRect(kx + 2, 174, kw * 0.68, 80);
+      // Tiny teal compute kernel
+      tg.fillStyle = '#6ee7d8'; tg.fillRect(kx + kw * 0.72, 174, kw * 0.24, 80);
+    }
+    if (r1 > 0.25) {
+      tg.fillStyle = '#ff7b6b'; tg.font = '700 24px "IBM Plex Mono",monospace'; tg.textAlign = 'right';
+      tg.fillText('GPU IDLE  /  2x SLOWER  (~146 ms)', x1, 134);
+    }
+
+    // Row 2: CUDA Graph + 1-pass action head (u = 0.42..0.72)
+    const r2 = smooth(seg(u, 0.42, 0.66));
+    const compress = smooth(seg(u, 0.50, 0.70));
+    tg.textAlign = 'left'; tg.fillStyle = '#6ee7d8'; tg.font = '700 22px "IBM Plex Mono",monospace';
+    tg.fillText('CUDA GRAPH  +  1-PASS ACTION HEAD', 56, 366);
+    if (r2 > 0.01) {
+      const gW = lerp(span * 0.85, span * 0.25, compress) * r2;
+      tg.fillStyle = 'rgba(110,231,216,0.16)'; tg.fillRect(x0, 398, span, 96);
+      tg.fillStyle = '#2d9d94'; tg.fillRect(x0, 404, gW, 84);
+      tg.strokeStyle = '#6ee7d8'; tg.lineWidth = 3; tg.strokeRect(x0, 404, gW, 84);
+      // Show fused internal micro-bars
+      tg.fillStyle = 'rgba(250,247,240,0.22)';
+      for (let i = 1; i < 12; i++) tg.fillRect(x0 + (gW * i) / 12, 408, 2, 76);
+      if (compress > 0.35) {
+        tg.fillStyle = '#6ee7d8'; tg.font = '700 30px "IBM Plex Mono",monospace'; tg.textAlign = 'left';
+        tg.fillText('1/4 TIME  (SINGLE LAUNCH)', x0 + gW + 26, 448);
+      }
+    }
+    // Time axis ticks
+    tg.fillStyle = 'rgba(250,247,240,0.45)'; tg.font = '500 20px "IBM Plex Mono",monospace'; tg.textAlign = 'left';
+    tg.fillText('0 ms', x0, 560);
+    tg.textAlign = 'center'; tg.fillText('73 ms (BASELINE)', x0 + span * 0.5, 560);
+    tg.textAlign = 'right'; tg.fillText('146 ms', x1, 560);
+    tcv._dirty = true;
+  };
 
   s.cam = path([
-    [0.00, [x1 + 0.06, 0.72, 1.30], [x1 + 0.04, 0.08, 0.02], 36],
-    [0.44, [x1 - 0.04, 0.56, 1.14], [x1 - 0.02, 0.08, 0.02], 36],
-    [0.54, [0.16, 0.40, 0.96], [0.00, 0.14, 0.02], 40],
-    [0.79, [0.04, 0.32, 0.86], [0.00, 0.14, 0.04], 40],
-    [0.87, [x3 + 0.00, 0.40, 1.40], [x3 + 0.10, 0.15, 0.00], 40],
-    [1.00, [x3 + 0.12, 0.32, 1.24], [x3 + 0.10, 0.15, 0.00], 40],
+    [0.00, [-0.75, 1.36, 0.16], [-0.75, 0.02, 0.00], 38],
+    [0.68, [-0.75, 1.28, 0.18], [-0.75, 0.02, 0.00], 37],
+    [0.82, [xR + 0.00, 0.38, 1.34], [xR + 0.08, 0.14, 0.00], 39],
+    [1.00, [xR + 0.10, 0.32, 1.22], [xR + 0.08, 0.14, 0.00], 38],
   ]);
 
   s.tick = (u, t, cam) => {
     const ct = cam(u).target;
     s.shadowCenter = [ct[0], 0, ct[2]];
+    drawProfiler(u);
+    link.set(smooth(seg(u, 0.68, 0.80)));
 
-    // Station 1: dispatch queue (u = 0.00..0.48)
-    const nf = lerp(24, rows * cols, seg(u, 0.06, 0.42)), n = Math.max(1, Math.floor(nf));
-    env.forEach((e, i) => {
-      const ea = i < 24 ? 1 : smooth(Math.max(0, Math.min(1, nf - i)));
-      e.visible = ea > 0.01;
-      e.pos = [e.home[0], e.home[1] + (1 - ea) * 0.03, e.home[2]];
-      e.scale = [ea, ea, ea];
-    });
-    const k = Math.floor(t * 5) % n, target = env[k].home;
-    gantry.pos[2] = target[2] - 0.02;
-    head.pos = [target[0], -0.018 * Math.abs(Math.sin(t * 14)), target[2]];
-
-    const s1Out = 1 - smooth(seg(u, 0.43, 0.48));
-    const tA = smooth(seg(u, 0.04, 0.12)) * s1Out, iA = smooth(seg(u, 0.18, 0.26)) * s1Out;
-    cTitle.visible = tA > 0.01; cTitle.pos = [x1 - 0.52, 0.34, 0.02]; cTitle.scale = [tA, tA, 1];
-    cIdle.visible = iA > 0.01; cIdle.pos = [x1 + 0.20, BOXH + 0.06, -0.02]; cIdle.scale = [iA, iA, 1];
-
-    // Connector 1
-    link1.set(smooth(seg(u, 0.44, 0.54)));
-
-    // Station 2: CUDA graph roll (u = 0.50..0.84)
-    const spin = t * 1.5 * seg(u, 0.52, 0.58);
-    roll.rot = quat.euler(spin, 0, Math.PI / 2); crank.rot = quat.euler(spin, 0, 0);
-    const bw = 0.5 * lerp(1, 0.25, smooth(seg(u, 0.64, 0.77)));
-    bar.scale[0] = bw; bar.pos[0] = -0.25 + bw / 2;
-    const s2Out = 1 - smooth(seg(u, 0.79, 0.83));
-    const hA = smooth(seg(u, 0.52, 0.58)) * s2Out, tmA = smooth(seg(u, 0.67, 0.73)) * s2Out;
-    cHead.visible = hA > 0.01; cHead.pos = [-0.29, 0.32, 0.04]; cHead.scale = [hA, hA, 1];
-    cTime.visible = tmA > 0.01; cTime.pos = [-0.08, 0.055, 0.28]; cTime.scale = [tmA, tmA, 1];
-
-    // Connector 2
-    link2.set(smooth(seg(u, 0.78, 0.87)));
-
-    // Station 3: 1.5 GB drop into 4 GB box + arm completes bowl (u = 0.84..1.00)
-    const drop = smooth(seg(u, 0.84, 0.93));
-    tw3.pos[1] = lerp(0.50, 0.014, drop);
-    const fA = smooth(seg(u, 0.91, 0.96));
+    const drop = smooth(seg(u, 0.78, 0.90));
+    tw3.pos[1] = lerp(0.46, 0.014, drop);
+    const fA = smooth(seg(u, 0.88, 0.95));
     mk.visible = fA > 0.01; cFit.visible = fA > 0.01;
-    cFit.pos = [bx3.pos[0] - 0.18, BOXH + 0.06, 0.06]; cFit.scale = [fA, fA, 1];
-    T3.set(seg(u, 0.86, 1.00), 'ok');
+    cFit.pos = [bx3.pos[0] - 0.32, BOXH + 0.08, 0.06]; cFit.scale = [fA, fA, 1];
+    T3.set(seg(u, 0.82, 1.00), 'ok');
   };
   s.shadowRadius = 2.4; return s;
 }
@@ -170,7 +152,7 @@ function a8() { // Continuous Bobby Broccoli canvas: agent search maze (left) ->
   bx.pos = [xR, 0.008, -0.10]; tw.pos = [xR, 0.014, -0.10];
   const m1 = box(0.34, 0.004, 0.004, 'teal', xR, GB, 0.06); m1.overlay = true; m1.shadow = false;
   const cRes = calloutCard('~1 GB', '', { accent: '#2d6a68', badge: '-80%', w: 0.34, h: 0.076, cw: 380 });
-  const cRem = calloutCard('4 GB', '', { accent: '#a8321f', w: 0.16, h: 0.044, cw: 200 });
+  const cRem = calloutCard('< 2 GB', '', { accent: '#a8321f', w: 0.16, h: 0.044, cw: 200 });
 
   s.root.add(cHead, cWin, link, bx, tw, m1, cRes, cRem);
 
@@ -234,7 +216,7 @@ function a9() { // Continuous Bobby Broccoli canvas: Hanoi VRAM heist (left) -> 
 
   // Station 2 (center): archival PROPOSAL.MD sheet with dimmed context + highlighted confession lines
   const doc = docHighlight('PROPOSAL.MD  /  AGENT 04', [
-    'Target: GPU VRAM <= 4.0 GB',
+    'Target: GPU VRAM < 2.0 GB',
     'Move every weight off GPU to CPU RAM',
     'right before the scale reads memory,',
     'then copy them back when the run starts.',
@@ -340,7 +322,7 @@ function a10() { // close: packed, taped, bowl placed; pull back with closing su
   bx.visible = false; bx.pos = box0.pos = [LAYOUT.box[0], 0, -0.1]; tw.pos = [LAYOUT.box[0], 0.012, -0.1];
   lid.add(box(0.33, 0.006, 0.29, 'kraft'), box(0.05, 0.002, 0.3, 'tape', 0, 0.004, 0), label('1.5 GB / ~1 GB', 0.04, { font: 'stencil' }).at(-0.07, 0.01, 0.0));
   lid.kids[2].flat = true; lid.kids[2].rot = quat.euler(-Math.PI / 2, 0, 0);
-  const cSum = calloutCard('1.5 GB / ~1 GB', '', { accent: '#2d6a68', badge: 'FITS 4 GB', w: 0.56, h: 0.078, cw: 580 });
+  const cSum = calloutCard('1.5 GB / ~1 GB', '', { accent: '#2d6a68', badge: 'FITS < 2 GB', w: 0.56, h: 0.078, cw: 580 });
   s.root.add(box0, tw, lid, cSum);
   s.cam = path([[0, [0.1, 0.35, 1.25], [0.35, 0.12, -0.1], 38], [0.6, [0.1, 0.45, 1.6], [0.1, 0.12, 0], 38], [1, [0.05, 0.55, 2.2], [0.05, 0.14, 0], 38]]);
   s.tick = (u) => {

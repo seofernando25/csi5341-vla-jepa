@@ -1,11 +1,11 @@
 // Beats 4-6.
 import { stage, task, LAYOUT, GB, kf, path } from './stage.js';
 import { tower, setThin, shippingBox, label, calloutCard, drawPath3D, box, cyl, rod, FLOORS, floorH, C } from './props.js';
-import { belt, tile, dial } from './extras.js';
+import { cvs } from './extras.js';
 import { Node } from './node.js';
 import { quat, smooth, seg, lerp, clamp } from './math.js';
 
-const BOXH = GB * 4;
+const BOXH = GB * 2;
 const stack = (x, spec, w = 0.26, d = 0.22) => { // floors from [name, billions, material, height-factor]
   const g = new Node(); g.floors = []; let y = 0;
   for (const [name, b, mat, k = 1] of spec) {
@@ -17,7 +17,7 @@ const stack = (x, spec, w = 0.26, d = 0.22) => { // floors from [name, billions,
 };
 
 function a4() { // One continuous take: explode tower with crisp overlay callouts -> isolate & slide out World Model -> settle against 4 GB box rim.
-  const s = stage('warm'), tw = tower({ labels: false }), bx = shippingBox({ h: BOXH, cutaway: true, text: '' });
+  const s = stage('warm'), tw = tower({ labels: true }), bx = shippingBox({ h: BOXH, cutaway: true, text: '' });
   const twX = -0.22, bxX = 0.42, z0 = -0.06;
   tw.pos = [twX, 0.006, z0]; bx.pos = [bxX, 0, z0];
   const WM = tw.floors[3], AH = tw.floors[4];
@@ -39,8 +39,8 @@ function a4() { // One continuous take: explode tower with crisp overlay callout
   // Rim comparison line + crisp overlay badges for Act 2 & 3
   const rim = box(1, 0.004, 0.004, 'red', 0, BOXH, z0 + 0.14); rim.overlay = true; rim.shadow = false;
   const freeCard = calloutCard('FREE', '', { accent: '#2d6a68', badge: '-0.49B', w: 0.30, h: 0.072, cw: 360 });
-  const overCard = calloutCard('STILL OVER', '', { accent: '#a8321f', badge: '> 4 GB', w: 0.34, h: 0.072, cw: 420 });
-  const rimTag = calloutCard('4 GB', '', { accent: '#a8321f', w: 0.16, h: 0.044, cw: 200 });
+  const overCard = calloutCard('STILL OVER', '', { accent: '#a8321f', badge: '> 2 GB', w: 0.34, h: 0.072, cw: 420 });
+  const rimTag = calloutCard('< 2 GB', '', { accent: '#a8321f', w: 0.16, h: 0.044, cw: 200 });
   s.root.add(tw, bx, rim, freeCard, overCard, rimTag);
 
   const drop = floorH(0.49) + 0.004;
@@ -129,209 +129,253 @@ function a4() { // One continuous take: explode tower with crisp overlay callout
 }
 
 const SPEC = (k) => [['VISION', 0.41, 'white'], ['EMB', 0.31, 'kraft_dark'], ['DECODER', 1.41, 'kraft', k], ['ACTION', 0.16, 'orange']];
-function a5() { // 3B1B + Bobby Broccoli physical cliff: 4 towers stand on their own success-rate pedestals (level 81% plateau) -> 2-bit pedestal collapses to 20% cliff
+function a5() { // Single labeled hero tower (left) + live 3Blue1Brown precision-cliff coordinate plot (right)
   const s = stage('warm');
-  const xs = [-0.72, -0.24, 0.24, 0.72], z0 = -0.02;
-  const H_PER_PCT = 0.0034; // 81% = 0.275m, 80% = 0.272m, 20% = 0.068m
-  const platY = (v) => 0.008 + v * H_PER_PCT;
+  const tw = tower({ w: 0.28, d: 0.22, floors: [['VISION 0.41B', 0.41, 'white'], ['EMBEDDINGS 0.31B', 0.31, 'kraft_dark'], ['LANGUAGE DECODER 1.41B', 1.41, 'kraft'], ['ACTION HEAD 0.16B', 0.16, 'orange']] });
+  tw.pos = [-0.56, 0.008, 0.02];
 
-  const cfgs = [
-    { bit: '8-BIT', k: 0.50, val: 81, tComp: 0.23, tScore: 0.35, accent: '#2d6a68', score: '81/100', note: '' },
-    { bit: '4-BIT', k: 0.25, val: 81, tComp: 0.48, tScore: 0.52, accent: '#2d6a68', score: '81/100', note: '' },
-    { bit: '3-BIT', k: 0.19, val: 80, tComp: 0.57, tScore: 0.61, accent: '#2d6a68', score: '80/100', note: '' },
-    { bit: '2-BIT', k: 0.10, val: 20, tComp: 0.67, tScore: 0.78, accent: '#a8321f', score: '20/100', note: 'CLIFF' },
+  // Live 3Blue1Brown dark-slate coordinate plot board on the right
+  const pcv = cvs(960, 620), pg = pcv.getContext('2d');
+  const board = new Node(box(1, 1, 1, 'white').mesh, [1, 1, 1, 1]);
+  board.tex = pcv; board.mode = 1; board.mat = [0.4, 0, 0.25];
+  board.scale = [0.88, 0.57, 0.010];
+  board.pos = [0.24, 0.31, -0.10];
+  const stand = box(0.84, 0.014, 0.06, 'kraft_dark', 0.24, 0.015, -0.10);
+
+  const cBit = calloutCard('16-BIT', 'DECODER WEIGHTS', { accent: '#2d6a68', w: 0.36, h: 0.074, cw: 420 });
+  const cCliff = calloutCard('20/100', '2-BIT CLIFF', { accent: '#a8321f', w: 0.32, h: 0.074, cw: 380 });
+  s.root.add(tw, stand, board, cBit, cCliff);
+
+  const pts = [
+    { bit: '16', val: 95, k: 1.00, u: 0.05 },
+    { bit: '8',  val: 81, k: 0.50, u: 0.28 },
+    { bit: '4',  val: 81, k: 0.25, u: 0.45 },
+    { bit: '3',  val: 80, k: 0.19, u: 0.57 },
+    { bit: '2',  val: 20, k: 0.10, u: 0.72 },
   ];
-
-  // Subtle horizontal reference guides at 80% plateau and 20% cliff floor
-  const ref80 = box(1.92, 0.0025, 0.0025, [0.35, 0.62, 0.60, 0.45], 0, platY(80), -0.18); ref80.overlay = true; ref80.shadow = false;
-  const ref20 = box(1.92, 0.0025, 0.0025, [0.78, 0.25, 0.20, 0.45], 0, platY(20), -0.18); ref20.overlay = true; ref20.shadow = false;
-  s.root.add(ref80, ref20);
-
   const baseDecH = floorH(1.41, 1);
-  const items = cfgs.map((c, i) => {
-    const t = stack(xs[i], SPEC(1), 0.20, 0.16);
-    const bar = box(0.24, 1, 0.20, 'teal', xs[i], 0.008, z0);
-    const cap = box(0.26, 0.008, 0.22, 'chip', xs[i], 0.008, z0);
-    const bitCard = calloutCard(c.bit, '', { accent: c.accent, w: 0.24, h: 0.064, cw: 280 });
-    const scoreCard = calloutCard(c.score, c.note, { accent: c.accent, w: 0.28, h: 0.078, cw: 320 });
-    const node = cyl(0.013, 0.008, i === 3 ? 'red' : 'teal', 0, 0, 0); node.rot = quat.euler(Math.PI / 2, 0, 0); node.overlay = true; node.shadow = false;
-    s.root.add(bar, cap, t, bitCard, scoreCard, node);
-    return { c, t, bar, cap, bitCard, scoreCard, node };
-  });
 
-  // Self-drawing overlay cliff curve across the front edge of the pedestal tops
-  const segs = [0, 1, 2].map((i) => {
-    const r = rod([0, 0, 0], [0, 1, 0], 0.0055, i === 2 ? 'red' : 'teal'); r.overlay = true; r.shadow = false;
-    s.root.add(r); return r;
-  });
-  const header = calloutCard('DECODER', '', { accent: '#2d6a68', badge: '16 TO 2 BIT', w: 0.54, h: 0.072, cw: 560 });
-  s.root.add(header);
+  let lastDraw = -1;
+  const drawPlot = (prog) => {
+    const key = Math.round(prog * 120);
+    if (key === lastDraw) return;
+    lastDraw = key;
+    const W = 960, H = 620, xL = 110, xR = 890, yT = 92, yB = 520;
+    pg.fillStyle = '#151a1d'; pg.fillRect(0, 0, W, H);
+    pg.strokeStyle = 'rgba(250,247,240,0.14)'; pg.lineWidth = 3; pg.strokeRect(4, 4, W - 8, H - 8);
 
-  // Dynamic Bobby Broccoli tracking camera: starts on 8-bit, glides along the level plateau, pulls back for the 2-bit cliff plunge
+    // Header
+    pg.fillStyle = '#faf7f0'; pg.font = '700 30px "Space Grotesk",sans-serif'; pg.textAlign = 'left'; pg.textBaseline = 'middle';
+    pg.fillText('TASK SUCCESS VS. DECODER PRECISION', 44, 46);
+
+    // Grid & Y-axis labels
+    pg.font = '600 22px "IBM Plex Mono",monospace'; pg.textAlign = 'right';
+    for (const yv of [0, 20, 40, 60, 80, 100]) {
+      const y = yB - (yv / 100) * (yB - yT);
+      pg.strokeStyle = yv === 20 ? 'rgba(255,123,107,0.22)' : 'rgba(250,247,240,0.09)';
+      pg.lineWidth = 2; pg.beginPath(); pg.moveTo(xL, y); pg.lineTo(xR, y); pg.stroke();
+      pg.fillStyle = 'rgba(250,247,240,0.55)';
+      pg.fillText(`${yv}%`, xL - 16, y);
+    }
+
+    // X-axis labels
+    const px = (i) => xL + (i / (pts.length - 1)) * (xR - xL);
+    const py = (v) => yB - (v / 100) * (yB - yT);
+    pg.textAlign = 'center';
+    pts.forEach((pt, i) => {
+      const x = px(i);
+      pg.fillStyle = i === 4 ? '#ff7b6b' : 'rgba(250,247,240,0.75)';
+      pg.font = '700 24px "IBM Plex Mono",monospace';
+      pg.fillText(`${pt.bit}-BIT`, x, yB + 38);
+    });
+
+    // Draw curve progressively along segments 0..4 based on prog (0..4)
+    for (let i = 0; i < pts.length - 1; i++) {
+      const f = Math.max(0, Math.min(1, prog - i));
+      if (f <= 0) continue;
+      const x0 = px(i), y0 = py(pts[i].val), x1 = px(i + 1), y1 = py(pts[i + 1].val);
+      pg.strokeStyle = i === 3 ? '#ff5c4d' : '#6ee7d8';
+      pg.lineWidth = i === 3 ? 8 : 6; pg.lineCap = 'round';
+      pg.beginPath(); pg.moveTo(x0, y0); pg.lineTo(lerp(x0, x1, f), lerp(y0, y1, f)); pg.stroke();
+    }
+
+    // Draw dots + numeric score callouts as each point is reached
+    pts.forEach((pt, i) => {
+      if (prog < i - 0.02) return;
+      const x = px(i), y = py(pt.val), isCliff = i === 4;
+      pg.fillStyle = isCliff ? '#ff5c4d' : '#6ee7d8';
+      pg.beginPath(); pg.arc(x, y, isCliff ? 12 : 9, 0, Math.PI * 2); pg.fill();
+      pg.fillStyle = isCliff ? '#ff7b6b' : '#faf7f0';
+      pg.font = isCliff ? '700 32px "IBM Plex Mono",monospace' : '700 24px "IBM Plex Mono",monospace';
+      pg.textAlign = 'center';
+      pg.fillText(`${pt.val}/100`, x, isCliff ? y - 30 : y - 24);
+    });
+    pcv._dirty = true;
+  };
+
   s.cam = path([
-    [0.00, [-0.36, 0.44, 1.56], [-0.30, 0.30, z0], 38],
-    [0.36, [-0.14, 0.46, 1.72], [-0.10, 0.31, z0], 38],
-    [0.64, [0.08, 0.48, 1.92], [0.04, 0.30, z0], 38],
-    [0.84, [0.04, 0.46, 2.12], [0.00, 0.27, z0], 38],
-    [1.00, [0.02, 0.45, 2.16], [0.00, 0.27, z0], 38],
+    [0.00, [-0.14, 0.34, 1.56], [-0.08, 0.24, -0.04], 38],
+    [0.45, [-0.02, 0.34, 1.62], [-0.02, 0.25, -0.05], 38],
+    [0.78, [0.04, 0.34, 1.58], [0.02, 0.25, -0.05], 37],
+    [1.00, [0.06, 0.33, 1.56], [0.04, 0.25, -0.05], 37],
   ]);
 
-  s.tick = (u, tTime, cam) => {
-    const ct = cam(u).target;
-    s.shadowCenter = [ct[0], 0, ct[2]];
+  s.tick = (u) => {
+    // Map u -> continuous index 0..4 across [16, 8, 4, 3, 2] bits
+    let prog = 0;
+    for (let i = 0; i < pts.length - 1; i++) {
+      prog += smooth(seg(u, pts[i].u, pts[i + 1].u));
+    }
+    drawPlot(prog);
 
-    const headA = smooth(seg(u, 0.04, 0.14));
-    header.visible = headA > 0.01;
-    header.pos = [-0.30, 0.64, z0]; header.scale = [headA, headA, 1];
+    // Smoothly thin the single labeled LANGUAGE DECODER floor on the left
+    const idx = Math.min(3, Math.floor(prog)), frac = prog - idx;
+    const k = lerp(pts[idx].k, pts[idx + 1].k, frac);
+    const dec = tw.floors[2], act = tw.floors[3];
+    const decH = Math.max(0.014, baseDecH * k);
+    dec.kids[0].scale[1] = decH; dec.kids[0].pos[1] = decH / 2; dec.kids[1].pos[1] = decH + 0.002;
+    if (dec.kids[2]) { dec.kids[2].pos[1] = decH / 2; dec.kids[2].scale[1] = Math.min(0.028, decH * 0.72); }
+    act.pos = [0, dec.base + decH + 0.004, 0];
 
-    const refA = smooth(seg(u, 0.14, 0.26));
-    ref80.visible = refA > 0.01; ref80.scale = [1.92 * refA, 0.0025, 0.0025];
-    const ref20A = smooth(seg(u, 0.72, 0.80));
-    ref20.visible = ref20A > 0.01; ref20.scale = [1.92 * ref20A, 0.0025, 0.0025];
+    // At 2-bit cliff (u > 0.68), decoder turns crimson and top action head tilts off
+    const redMix = smooth(seg(u, 0.66, 0.74));
+    dec.kids[0].color = [lerp(C.kraft[0], C.red[0], redMix), lerp(C.kraft[1], C.red[1], redMix), lerp(C.kraft[2], C.red[2], redMix), 1];
+    const sag = smooth(seg(u, 0.70, 0.84));
+    act.rot = quat.euler(0.08 * sag, 0.12 * sag, -sag * 0.42);
+    act.pos = [sag * 0.05, dec.base + decH + 0.004 - sag * 0.015, 0];
 
-    const pts = [];
-    items.forEach(({ c, t, bar, cap, bitCard, scoreCard, node }, i) => {
-      // 1. Compress decoder floor from 16-bit (1.0) down to target precision k with squash-and-stretch stamp impulse
-      const comp = smooth(seg(u, c.tComp, c.tComp + 0.085));
-      const k = lerp(1, c.k, comp);
-      const stampPost = clamp((u - (c.tComp + 0.085)) / 0.06);
-      const stampSq = stampPost > 0 && stampPost < 1 ? Math.sin(stampPost * Math.PI * 2.5) * Math.exp(-stampPost * 5.5) : 0;
-
-      const dec = t.floors[2], act = t.floors[3];
-      const decH = Math.max(0.010, baseDecH * k);
-      dec.kids[0].scale = [0.20 * (1 + Math.max(0, stampSq) * 0.08), decH, 0.16 * (1 + Math.max(0, stampSq) * 0.08)];
-      dec.kids[0].pos[1] = decH / 2;
-      dec.kids[1].pos[1] = decH + 0.002;
-      act.pos = [0, dec.base + decH + 0.004, 0];
-      act.rot = quat.id();
-
-      // 2. Pedestal height: all 4 start at healthy 81% plateau; 3-bit dips 1%; 2-bit collapses violently down the cliff at u = 0.72..0.81
-      let pct = 81;
-      let bounceY = 0;
-      if (i === 2) {
-        pct = lerp(81, 80, smooth(seg(u, c.tComp + 0.06, c.tComp + 0.12)));
-      } else if (i === 3) {
-        const rawDrop = clamp((u - 0.72) / 0.085);
-        const drop = rawDrop * rawDrop; // gravity-accelerated cliff plunge
-        pct = lerp(81, 20, drop);
-        const postDrop = clamp((u - 0.805) / 0.065);
-        if (postDrop > 0 && postDrop < 1) {
-          bounceY = Math.abs(Math.sin(postDrop * Math.PI * 2)) * Math.exp(-postDrop * 5.0) * 0.018;
-        }
-        // Shift 2-bit pedestal and decoder floor color from teal/kraft to crimson red as the cliff gives way
-        const redMix = smooth(seg(u, 0.70, 0.76));
-        bar.color = [lerp(C.teal[0], C.red[0], redMix), lerp(C.teal[1], C.red[1], redMix), lerp(C.teal[2], C.red[2], redMix), 1];
-        dec.kids[0].color = [lerp(C.kraft[0], C.red[0], redMix), lerp(C.kraft[1], C.red[1], redMix), lerp(C.kraft[2], C.red[2], redMix), 1];
-      }
-
-      const recoil = stampPost > 0 && stampPost < 1 ? -Math.sin(stampPost * Math.PI) * Math.exp(-stampPost * 4.5) * 0.007 : 0;
-      const barH = Math.max(0.012, pct * H_PER_PCT + recoil);
-      bar.scale = [0.24, barH, 0.20];
-      bar.pos = [xs[i], 0.008 + barH / 2, z0];
-      const topY = 0.008 + barH + 0.008;
-      cap.pos = [xs[i], 0.008 + barH + 0.004, z0];
-
-      // Tower stands cleanly on top of its pedestal cap
-      t.pos = [xs[i], topY + 0.002 + bounceY, z0];
-      t.rot = quat.id();
-
-      // On 2-bit cliff impact, the top Action Head shears off and tilts dramatically while the tower leans
-      if (i === 3) {
-        const tumble = smooth(seg(u, 0.79, 0.90));
-        t.rot = quat.euler(0, 0, -tumble * 0.09);
-        act.rot = quat.euler(0.12 * tumble, 0.15 * tumble, -tumble * 0.62);
-        act.pos = [tumble * 0.085, dec.base + decH + 0.004 - tumble * 0.035, tumble * 0.02];
-      }
-
-      const towerTopY = topY + dec.base + decH + floorH(0.16, 1) + 0.02;
-
-      // Bit label at base of each pedestal
-      const bitA = smooth(seg(u, c.tComp - 0.04, c.tComp + 0.04));
-      bitCard.visible = bitA > 0.01;
-      bitCard.pos = [xs[i] - 0.12, -0.022, z0 + 0.18]; bitCard.scale = [bitA, bitA, 1];
-
-      // Plateau/cliff curve node on the front edge of the pedestal cap
-      const nA = smooth(seg(u, c.tScore - 0.04, c.tScore + 0.04));
-      const pt = [xs[i], topY, z0 + 0.115];
-      pts.push({ pt, a: nA });
-      node.visible = nA > 0.02;
-      node.pos = pt; node.scale = [0.013 * nA, 0.008 * nA, 0.013 * nA];
-
-      // Score callout floats cleanly above the tower (for 2-bit, sits in open space right above the plunged tower)
-      const scA = smooth(seg(u, c.tScore, c.tScore + 0.08));
-      scoreCard.visible = scA > 0.01;
-      scoreCard.pos = [xs[i] - 0.135, i === 3 ? topY + 0.25 : towerTopY + 0.045, z0 + 0.06];
-      scoreCard.scale = [scA, scA, 1];
-    });
-
-    // Connect pedestal tops with the crisp 3B1B plateau-to-cliff overlay curve
-    segs.forEach((r, i) => {
-      const a = smooth(seg(u, cfgs[i + 1].tScore - 0.02, cfgs[i + 1].tScore + 0.07));
-      r.visible = a > 0.01;
-      if (!r.visible) return;
-      const p0 = pts[i].pt, p1 = [lerp(p0[0], pts[i + 1].pt[0], a), lerp(p0[1], pts[i + 1].pt[1], a), lerp(p0[2], pts[i + 1].pt[2], a)];
-      const dx = p1[0] - p0[0], dy = p1[1] - p0[1], dz = p1[2] - p0[2], len = Math.hypot(dx, dy, dz) || 1e-6;
-      r.pos = [(p0[0] + p1[0]) / 2, (p0[1] + p1[1]) / 2, (p0[2] + p1[2]) / 2];
-      r.rot = quat.between([0, 1, 0], [dx / len, dy / len, dz / len]);
-      r.scale = [0.0055, len, 0.0055];
-    });
+    const bA = smooth(seg(u, 0.04, 0.14)) * (1 - smooth(seg(u, 0.68, 0.74)));
+    cBit.visible = bA > 0.01; cBit.pos = [-0.74, 0.42, 0.04]; cBit.scale = [bA, bA, 1];
+    const cA = smooth(seg(u, 0.74, 0.84));
+    cCliff.visible = cA > 0.01; cCliff.pos = [-0.72, 0.36, 0.04]; cCliff.scale = [cA, cA, 1];
   };
-  s.shadowRadius = 2.4; return s;
+  s.shadowRadius = 2.2; return s;
 }
 
-function a6() { // Continuous Bobby Broccoli canvas: WORDS vs PICTURE belts (rear) -> self-drawing red line -> swoop forward to blind arm closing on air
+function a6() { // Top-down documentary split-channel board (TEXT 1.00 intact vs CAMERA 0.18 pixelated collapse) -> swoop down to blind arm
   const s = stage('cold');
-  // Station 1 (rear): 2-bit decoder belts & similarity dials
-  const tw = tower({ labels: false }), words = [...'PUTTHEBOWLONTHEPLATE'].map((c) => tile(c)), pics = Array.from({ length: 16 }, (_, i) => tile('', i / 15));
-  tw.pos = [0.52, 0.008, -0.22];
-  const b1 = belt(-0.75, 0.2, -0.32, words), b2 = belt(-0.75, 0.2, -0.12, pics);
-  const dw = dial('WORDS  1.00', 1), dp = dial('PICTURE  0.18', 0.18);
-  dw.pos = [-0.38, 0.008, -0.56]; dp.pos = [0.02, 0.008, -0.56];
-  const cWords = calloutCard('WORDS', '', { accent: '#2d6a68', badge: '1.00', w: 0.30, h: 0.068, cw: 360 });
-  const cPic = calloutCard('PICTURE', '', { accent: '#a8321f', badge: '0.18', w: 0.32, h: 0.068, cw: 380 });
-  const cDec = calloutCard('2-BIT', 'DECODER', { accent: '#a8321f', w: 0.26, h: 0.068, cw: 300 });
 
-  // Self-drawing red connector from greying picture belt to the blind robot arm in front
-  const link = drawPath3D([[0.02, 0.014, -0.02], [-0.14, 0.014, 0.22], [-0.34, 0.014, 0.44]], { r: 0.0032, color: 'red' });
+  // Top-down inspection board lying flat on the cutting mat
+  const bcv = cvs(1280, 680), bg = bcv.getContext('2d');
+  const board = box(1.32, 0.012, 0.70, [1, 1, 1, 1], -0.02, 0.014, -0.08);
+  board.tex = bcv; board.mode = 1; board.mat = [0.35, 0, 0.25];
 
-  // Station 2 (front): robot arm closing on empty air
-  const T = task(s.root, { at: [0, 0, 0.48] });
+  // Self-drawing red connector from the corrupted CAMERA channel forward to the blind arm
+  const link = drawPath3D([[0.20, 0.022, 0.26], [-0.08, 0.022, 0.48], [-0.34, 0.022, 0.66]], { r: 0.0036, color: 'red' });
+
+  // Station 2 (front): real robot arm closing on empty air
+  const T = task(s.root, { at: [0, 0, 0.72] });
   const blind = calloutCard('BLIND TO BOWL', '', { accent: '#a8321f', badge: '2-BIT', w: 0.38, h: 0.074, cw: 460 });
+  s.root.add(board, link, blind);
 
-  s.root.add(b1, b2, tw, dw, dp, cWords, cPic, cDec, link, blind);
+  let lastKey = -1;
+  const drawBoard = (u) => {
+    const key = Math.round(u * 100);
+    if (key === lastKey) return;
+    lastKey = key;
+    const W = 1280, H = 680, gateX = 620;
+    bg.fillStyle = '#14191d'; bg.fillRect(0, 0, W, H);
+    bg.strokeStyle = 'rgba(250,247,240,0.14)'; bg.lineWidth = 4; bg.strokeRect(4, 4, W - 8, H - 8);
 
+    // Channel divider
+    bg.fillStyle = 'rgba(250,247,240,0.08)'; bg.fillRect(36, 338, W - 72, 2);
+
+    // Center 2-BIT QUANTIZATION GATE
+    bg.fillStyle = 'rgba(255,92,77,0.16)'; bg.fillRect(gateX - 44, 34, 88, H - 68);
+    bg.strokeStyle = '#ff5c4d'; bg.lineWidth = 3; bg.strokeRect(gateX - 44, 34, 88, H - 68);
+    bg.save(); bg.translate(gateX, H / 2); bg.rotate(-Math.PI / 2);
+    bg.fillStyle = '#ff7b6b'; bg.font = '700 26px "IBM Plex Mono",monospace'; bg.textAlign = 'center'; bg.textBaseline = 'middle';
+    bg.fillText('2-BIT DECODER GATE', 0, 0);
+    bg.restore();
+
+    // ---- TOP CHANNEL: TEXT INSTRUCTION (stays 1.00 intact) ----
+    bg.fillStyle = '#6ee7d8'; bg.font = '700 22px "IBM Plex Mono",monospace'; bg.textAlign = 'left'; bg.textBaseline = 'middle';
+    bg.fillText('CHANNEL 1  /  TEXT INSTRUCTION', 44, 62);
+    const toks = ['PUT', 'BOWL', 'ON', 'PLATE'];
+    const txtIn = smooth(seg(u, 0.06, 0.24)), txtOut = smooth(seg(u, 0.26, 0.44));
+    toks.forEach((tk, i) => {
+      const bx = 52 + i * 124;
+      bg.fillStyle = `rgba(45,106,104,${0.25 + 0.55 * txtIn})`;
+      bg.fillRect(bx, 136, 108, 66);
+      bg.strokeStyle = '#6ee7d8'; bg.lineWidth = 2; bg.strokeRect(bx, 136, 108, 66);
+      bg.fillStyle = '#faf7f0'; bg.font = '700 26px "Space Grotesk",sans-serif'; bg.textAlign = 'center';
+      bg.fillText(tk, bx + 54, 170);
+      if (txtOut > 0.01) {
+        const ox = gateX + 76 + i * 124;
+        bg.fillStyle = `rgba(45,106,104,${0.25 + 0.55 * txtOut})`;
+        bg.fillRect(ox, 136, 108, 66);
+        bg.strokeStyle = '#6ee7d8'; bg.lineWidth = 2; bg.strokeRect(ox, 136, 108, 66);
+        bg.fillStyle = `rgba(250,247,240,${txtOut})`;
+        bg.fillText(tk, ox + 54, 170);
+      }
+    });
+    // Similarity bar for TEXT = 1.00
+    bg.fillStyle = 'rgba(250,247,240,0.12)'; bg.fillRect(gateX + 76, 246, 360, 22);
+    bg.fillStyle = '#6ee7d8'; bg.fillRect(gateX + 76, 246, 360 * txtOut, 22);
+    bg.fillStyle = '#6ee7d8'; bg.font = '700 28px "IBM Plex Mono",monospace'; bg.textAlign = 'left';
+    bg.fillText(txtOut > 0.05 ? 'MATCH  1.00' : '', gateX + 452, 258);
+
+    // ---- BOTTOM CHANNEL: CAMERA IMAGE (collapses to 0.18 static) ----
+    bg.fillStyle = '#ff7b6b'; bg.font = '700 22px "IBM Plex Mono",monospace'; bg.textAlign = 'left';
+    bg.fillText('CHANNEL 2  /  CAMERA IMAGE', 44, 382);
+    // Clean input camera thumbnail on left
+    const ix = 160, iy = 426, iw = 280, ih = 188;
+    bg.fillStyle = '#29483b'; bg.fillRect(ix, iy, iw, ih);
+    bg.strokeStyle = 'rgba(250,247,240,0.35)'; bg.lineWidth = 3; bg.strokeRect(ix, iy, iw, ih);
+    bg.fillStyle = '#efe9da'; bg.beginPath(); bg.ellipse(ix + 178, iy + 96, 56, 38, 0, 0, Math.PI * 2); bg.fill();
+    bg.fillStyle = '#e88637'; bg.beginPath(); bg.ellipse(ix + 96, iy + 114, 34, 24, 0, 0, Math.PI * 2); bg.fill();
+    bg.fillStyle = 'rgba(250,247,240,0.75)'; bg.font = '600 18px "IBM Plex Mono",monospace'; bg.textAlign = 'center';
+    bg.fillText('ORIGINAL  16-BIT', ix + iw / 2, iy + ih + 26);
+
+    // Corrupted 2-bit output thumbnail on right: collapses into coarse blocky static
+    const collapse = smooth(seg(u, 0.42, 0.66));
+    const ox = gateX + 86, oy = 426;
+    if (collapse > 0.01) {
+      bg.fillStyle = '#24292b'; bg.fillRect(ox, oy, iw, ih);
+      const cell = Math.round(lerp(8, 28, collapse));
+      let seed = 42;
+      const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+      for (let gx = 0; gx < iw; gx += cell) {
+        for (let gy = 0; gy < ih; gy += cell) {
+          const v = Math.floor(lerp(52, 42 + rnd() * 68, collapse));
+          bg.fillStyle = `rgb(${v},${v + 4},${v + 2})`;
+          bg.fillRect(ox + gx, oy + gy, cell - 1, cell - 1);
+        }
+      }
+      bg.strokeStyle = '#ff5c4d'; bg.lineWidth = 3; bg.strokeRect(ox, oy, iw, ih);
+      bg.fillStyle = '#ff7b6b'; bg.font = '700 18px "IBM Plex Mono",monospace'; bg.textAlign = 'center';
+      bg.fillText('2-BIT FEATURES  (LOST)', ox + iw / 2, oy + ih + 26);
+    }
+    const sim = lerp(1.0, 0.18, collapse);
+    bg.fillStyle = 'rgba(250,247,240,0.12)'; bg.fillRect(ox + iw + 24, oy + 80, 180, 22);
+    bg.fillStyle = collapse > 0.3 ? '#ff5c4d' : '#6ee7d8';
+    bg.fillRect(ox + iw + 24, oy + 80, 180 * sim, 22);
+    bg.fillStyle = collapse > 0.3 ? '#ff7b6b' : '#faf7f0';
+    bg.font = '700 32px "IBM Plex Mono",monospace'; bg.textAlign = 'left';
+    bg.fillText(collapse > 0.02 ? sim.toFixed(2) : '', ox + iw + 24, oy + 52);
+    bcv._dirty = true;
+  };
+
+  // Top-down documentary camera -> smooth swoop down and forward to the blind arm closing on air
   s.cam = path([
-    [0.00, [-0.36, 0.52, 0.96], [-0.24, 0.06, -0.24], 36],
-    [0.42, [0.04, 0.42, 0.90], [0.00, 0.10, -0.28], 36],
-    [0.68, [0.08, 0.36, 0.84], [-0.04, 0.12, -0.36], 35],
-    [0.80, [-0.18, 0.28, 1.50], [-0.36, 0.08, 0.76], 38],
-    [1.00, [-0.26, 0.19, 1.34], [-0.38, 0.08, 0.79], 36],
+    [0.00, [-0.02, 1.32, 0.10], [-0.02, 0.02, -0.08], 38],
+    [0.64, [-0.02, 1.24, 0.14], [-0.02, 0.02, -0.06], 37],
+    [0.78, [-0.18, 0.30, 1.72], [-0.36, 0.08, 1.00], 38],
+    [1.00, [-0.26, 0.19, 1.56], [-0.38, 0.08, 1.03], 36],
   ]);
 
   s.tick = (u, t, cam) => {
     const ct = cam(u).target;
     s.shadowCenter = [ct[0], 0, ct[2]];
-
-    b1.run(t); b2.run(t);
-    dp.set(lerp(1, 0.18, seg(u, 0.40, 0.68))); dw.set(1);
-
-    const fadeOut = 1 - smooth(seg(u, 0.65, 0.71));
-    const dA = smooth(seg(u, 0.06, 0.16)) * fadeOut;
-    const wA = smooth(seg(u, 0.30, 0.40)) * fadeOut;
-    const pA = smooth(seg(u, 0.50, 0.60)) * fadeOut;
-    cWords.visible = wA > 0.01; cWords.pos = [-0.55, 0.25, -0.54]; cWords.scale = [wA, wA, 1];
-    cPic.visible = pA > 0.01; cPic.pos = [-0.14, 0.25, -0.54]; cPic.scale = [pA, pA, 1];
-    cDec.visible = dA > 0.01; cDec.pos = [0.06, 0.39, -0.14]; cDec.scale = [dA, dA, 1];
-
-    link.set(smooth(seg(u, 0.66, 0.79)));
-
-    T.set(seg(u, 0.72, 1.00), 'empty');
-    const bA = smooth(seg(u, 0.83, 0.91));
+    drawBoard(u);
+    link.set(smooth(seg(u, 0.64, 0.78)));
+    T.set(seg(u, 0.70, 1.00), 'empty');
+    const bA = smooth(seg(u, 0.82, 0.90));
     blind.visible = bA > 0.01;
-    blind.pos = [-0.54, 0.17 + 0.005 * Math.sin(u * 20), 0.82];
+    blind.pos = [-0.62, 0.17 + 0.005 * Math.sin(u * 20), 1.06];
     blind.scale = [bA, bA, 1];
   };
-  s.shadowRadius = 2.0; return s;
+  s.shadowRadius = 2.2; return s;
 }
 
 export const B = { 4: [[1, a4]], 5: [[1, a5]], 6: [[1, a6]] };

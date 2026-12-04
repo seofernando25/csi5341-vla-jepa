@@ -1,0 +1,28 @@
+# Modular 2.40m x 2.60m architectural robotics studio wall bay (zero UV distortion, 100% beveled 3D geometry)
+back = box(2.40, 0.04, 2.60, at=(0, 0.02, 1.30)) | mat("felt", color=(0.08, 0.09, 0.10), metallic=0.0, roughness=0.92)
+dado = box(2.32, 0.026, 0.62, at=(0, -0.013, 0.31)) | bevel(all, 0.004) | mat("slate", color=(0.13, 0.15, 0.17), metallic=0.1, roughness=0.72)
+rail = box(2.36, 0.038, 0.024, at=(0, -0.018, 0.63)) | bevel(all, 0.004) | mat("steel", color=(0.32, 0.34, 0.37), metallic=0.75, roughness=0.36)
+col_l = box(0.055, 0.075, 2.60, at=(-1.175, -0.025, 1.30)) | bevel(all, 0.005) | mat("steel", color=(0.22, 0.24, 0.27), metallic=0.7, roughness=0.38)
+col_r = box(0.055, 0.075, 2.60, at=(1.175, -0.025, 1.30)) | bevel(all, 0.005) | mat("steel", color=(0.22, 0.24, 0.27), metallic=0.7, roughness=0.38)
+beam = box(2.40, 0.080, 0.080, at=(0, -0.028, 2.56)) | bevel(all, 0.006) | mat("steel", color=(0.20, 0.22, 0.25), metallic=0.7, roughness=0.40)
+
+# 14 vertical beveled acoustic walnut/charcoal architectural slats across the upper bay
+s01 = box(0.088, 0.032, 1.86, at=(-1.04, -0.016, 1.58)) | bevel(all, 0.005) | mat("slat", color=(0.20, 0.17, 0.14), metallic=0.0, roughness=0.62)
+s02 = box(0.088, 0.032, 1.86, at=(-0.88, -0.016, 1.58)) | bevel(all, 0.005) | mat("slat", color=(0.20, 0.17, 0.14), metallic=0.0, roughness=0.62)
+s03 = box(0.088, 0.032, 1.86, at=(-0.72, -0.016, 1.58)) | bevel(all, 0.005) | mat("slat", color=(0.20, 0.17, 0.14), metallic=0.0, roughness=0.62)
+s04 = box(0.088, 0.032, 1.86, at=(-0.56, -0.016, 1.58)) | bevel(all, 0.005) | mat("slat", color=(0.20, 0.17, 0.14), metallic=0.0, roughness=0.62)
+s05 = box(0.088, 0.032, 1.86, at=(-0.40, -0.016, 1.58)) | bevel(all, 0.005) | mat("slat", color=(0.20, 0.17, 0.14), metallic=0.0, roughness=0.62)
+s06 = box(0.088, 0.032, 1.86, at=(-0.24, -0.016, 1.58)) | bevel(all, 0.005) | mat("slat", color=(0.20, 0.17, 0.14), metallic=0.0, roughness=0.62)
+s07 = box(0.088, 0.032, 1.86, at=(-0.08, -0.016, 1.58)) | bevel(all, 0.005) | mat("slat", color=(0.20, 0.17, 0.14), metallic=0.0, roughness=0.62)
+s08 = box(0.088, 0.032, 1.86, at=( 0.08, -0.016, 1.58)) | bevel(all, 0.005) | mat("slat", color=(0.20, 0.17, 0.14), metallic=0.0, roughness=0.62)
+s09 = box(0.088, 0.032, 1.86, at=( 0.24, -0.016, 1.58)) | bevel(all, 0.005) | mat("slat", color=(0.20, 0.17, 0.14), metallic=0.0, roughness=0.62)
+s10 = box(0.088, 0.032, 1.86, at=( 0.40, -0.016, 1.58)) | bevel(all, 0.005) | mat("slat", color=(0.20, 0.17, 0.14), metallic=0.0, roughness=0.62)
+s11 = box(0.088, 0.032, 1.86, at=( 0.56, -0.016, 1.58)) | bevel(all, 0.005) | mat("slat", color=(0.20, 0.17, 0.14), metallic=0.0, roughness=0.62)
+s12 = box(0.088, 0.032, 1.86, at=( 0.72, -0.016, 1.58)) | bevel(all, 0.005) | mat("slat", color=(0.20, 0.17, 0.14), metallic=0.0, roughness=0.62)
+s13 = box(0.088, 0.032, 1.86, at=( 0.88, -0.016, 1.58)) | bevel(all, 0.005) | mat("slat", color=(0.20, 0.17, 0.14), metallic=0.0, roughness=0.62)
+s14 = box(0.088, 0.032, 1.86, at=( 1.04, -0.016, 1.58)) | bevel(all, 0.005) | mat("slat", color=(0.20, 0.17, 0.14), metallic=0.0, roughness=0.62)
+
+# Floating beveled studio shelf + machined steel L-brackets
+shelf = box(2.12, 0.22, 0.028, at=(0, -0.12, 1.32)) | bevel(all, 0.005) | mat("shelf", color=(0.30, 0.24, 0.18), metallic=0.0, roughness=0.55)
+brk_l = box(0.024, 0.18, 0.12, at=(-0.78, -0.10, 1.25)) | bevel(all, 0.003) | mat("steel", color=(0.26, 0.28, 0.31), metallic=0.75, roughness=0.35)
+brk_r = box(0.024, 0.18, 0.12, at=( 0.78, -0.10, 1.25)) | bevel(all, 0.003) | mat("steel", color=(0.26, 0.28, 0.31), metallic=0.75, roughness=0.35)

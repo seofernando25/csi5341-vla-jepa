@@ -60,23 +60,53 @@ export function task(root, { at = [0, 0, 0] } = {}) {
   const off = (p) => [p[0] + at[0], p[1], p[2] + at[2]];
   const a = arm(), b = bowl(), p = plate();
   a.pos = off(LAYOUT.arm); p.pos = off(LAYOUT.plate); p.pos[1] = 0.004;
-  const b0 = off(LAYOUT.bowl), pl = off(LAYOUT.plate), rest = [pl[0] + 0.05, 0.22, pl[2] + 0.1];
+  const b0 = off(LAYOUT.bowl), pl = off(LAYOUT.plate), arm0 = off(LAYOUT.arm);
+  const park = [arm0[0] + 0.17, 0.17, arm0[2] + 0.08];
   const api = { arm: a, bowl: b, plate: p };
+
+  // Single pick-and-place half-cycle from `src` to `dst` (starts and ends smoothly at `park` via 2-link IK)
+  const moveBowl = (v, src, dst, srcY, dstY, dropMode = false) => {
+    const pick = [src[0], 0.05, src[2]], pickUp = [src[0], 0.14, src[2]];
+    const tgt = [dst[0], 0.058, dst[2] + (dropMode ? 0.2 : 0)], placeUp = [tgt[0], 0.15, tgt[2]];
+    const grip = kf([
+      [0.00, park],
+      [0.16, pickUp],
+      [0.28, pick],
+      [0.36, pick],
+      [0.48, pickUp],
+      [0.66, placeUp],
+      [0.78, tgt],
+      [0.84, tgt],
+      [0.92, [tgt[0] - 0.05, 0.16, tgt[2] + 0.02]],
+      [1.00, park],
+    ], v);
+    const held = v >= 0.32 && v < 0.82;
+    a.reach(grip, held);
+    b.rot = quat.id();
+    if (v < 0.32) b.pos = [src[0], srcY, src[2]];
+    else if (held) b.pos = [grip[0], grip[1] - 0.034, grip[2]];
+    else if (dropMode) {
+      const f = smooth((v - 0.82) / 0.12);
+      b.pos = [tgt[0], lerp(0.03, 0.02, f), tgt[2] + f * 0.06];
+      b.rot = quat.euler(0.5 * f, 0, 0.7 * f);
+    } else b.pos = [dst[0], dstY, dst[2]];
+  };
+
   api.set = (u, mode = 'ok') => {
     if (mode === 'empty') {
       const e = [b0[0] - 0.13, 0.05, b0[2] + 0.02], hov = [e[0], 0.14, e[2]];
-      a.reach(kf([[0, rest], [0.3, hov], [0.5, e], [0.62, e], [0.8, hov], [1, rest]], u), u < 0.5 || u > 0.62);
+      a.reach(kf([[0, park], [0.3, hov], [0.5, e], [0.62, e], [0.8, hov], [1, park]], u), u < 0.5 || u > 0.62);
       b.pos = [b0[0], 0.016, b0[2]]; b.rot = quat.id(); return;
     }
-    const tz = mode === 'drop' ? 0.2 : 0, tgt = [pl[0], 0.058, pl[2] + tz], up = [tgt[0], 0.15, tgt[2]];
-    const grip = kf([[0, rest], [0.18, [b0[0], 0.13, b0[2]]], [0.3, [b0[0], 0.05, b0[2]]], [0.4, [b0[0], 0.05, b0[2]]], [0.52, [b0[0], 0.14, b0[2]]], [0.7, up], [0.8, tgt], [0.86, tgt], [0.95, [tgt[0], 0.18, tgt[2] + 0.04]], [1, rest]], u);
-    const held = u >= 0.35 && u < 0.84;
-    a.reach(grip, held);
-    b.rot = quat.id();
-    if (u < 0.35) b.pos = [b0[0], 0.016, b0[2]];
-    else if (held) b.pos = [grip[0], grip[1] - 0.034, grip[2]];
-    else if (mode === 'drop') { const f = smooth((u - 0.84) / 0.1); b.pos = [tgt[0], lerp(0.03, 0.02, f), tgt[2] + f * 0.06]; b.rot = quat.euler(0.5 * f, 0, 0.7 * f); }
-    else b.pos = [pl[0], 0.024, pl[2]];
+    if (mode === 'loop') {
+      // Continuous round-trip starting & ending at (park, bowl on plate):
+      // first half returns bowl plate -> mat, second half places mat -> plate. Zero snaps!
+      const cyc = ((u % 1) + 1) % 1;
+      if (cyc < 0.5) moveBowl(cyc * 2, pl, b0, 0.024, 0.016, false);
+      else moveBowl((cyc - 0.5) * 2, b0, pl, 0.016, 0.024, false);
+      return;
+    }
+    moveBowl(u, b0, pl, 0.016, 0.024, mode === 'drop');
   };
   root.add(a, b, p);
   api.set(0);

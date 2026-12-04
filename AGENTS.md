@@ -39,7 +39,8 @@ They must pass with no warnings. Mark slow or GPU tests `@pytest.mark.slow`.
 | `evaluation/` | Rollouts, timing, analysis, `fastpath.py` (CUDA-graph engine), `nf4.py`, `fsm.py` (state machines for persisted statuses) |
 | `evaluation/compression/` | Recipes and transforms; `solution.py` is the fixed evaluator for an agent-written `solution.py` |
 | `rsi/` | Dream-RSI: discovery and policy-development agents, `bwrap` sandbox, replay, gates, live cycles, watch page. Layout and state machines: `rsi/README.md` |
-| `web/` | Presentation and explainer sources (`web/README.md`) |
+| `video/` | Final presentation WebGL2 film (`video/HANDOFF.md`, `video/DESIGN.md`, `video/script.md`); run `python3 video/tools/audit_text.py` and `python3 video/tools/audit_scene.py` before committing |
+| `web/` | Legacy presentation and explainer sources (`web/README.md`) |
 | `scripts/` | Board tooling and small runners |
 | `docs/` | `COMMANDS.md`, `DREAM_RSI.md`, `ORCHESTRATION.md`, `COMPRESSION_PROGRAM.md`, README assets |
 

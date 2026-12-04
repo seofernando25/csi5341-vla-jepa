@@ -135,8 +135,8 @@ export function shippingBox({ w = 0.32, d = 0.28, h = 0.2, text = '4 GB', sub = 
   return g;
 }
 
-export function bowl(c = 'orange') { return asset('bowl', { bowl: col(c) }); }
-export function plate() { return asset('plate'); }
+export function bowl(c = 'orange') { return Object.assign(asset('bowl', { bowl: col(c) }), { _atomic: 'bowl' }); }
+export function plate() { return Object.assign(asset('plate'), { _atomic: 'plate' }); }
 
 // Joint positions of the two-link arm (base at the origin) reaching so its fingertips sit at `grip`.
 export function armPose(grip, holding = true, s = 1) {
@@ -212,12 +212,29 @@ export function moveCard(i, v, w = 0.075) { // one of the seven action chips
   const n = new Node(UB, [1, 1, 1, 1]); n.tex = c; n.mode = 1; n.scale = [w, (w * 340) / 240, 0.004]; return n;
 }
 
-export function polaroid(h = 0.14) {
+export function polaroid(h = 0.14, imgUrl = '') {
   const c = cv(300, 360), g = c.getContext('2d');
-  g.fillStyle = '#f5f1e6'; g.fillRect(0, 0, 300, 360); g.fillStyle = '#42614f'; g.fillRect(20, 20, 260, 260);
-  g.fillStyle = '#efe9da'; g.beginPath(); g.ellipse(170, 170, 62, 28, 0, 0, 7); g.fill();
-  g.fillStyle = '#e88637'; g.beginPath(); g.ellipse(110, 190, 30, 16, 0, 0, 7); g.fill();
-  g.strokeStyle = '#b98e5a'; g.lineWidth = 14; g.beginPath(); g.moveTo(40, 50); g.lineTo(110, 130); g.lineTo(120, 170); g.stroke();
+  const drawFrame = (img) => {
+    g.fillStyle = '#f5f1e6'; g.fillRect(0, 0, 300, 360);
+    if (img) {
+      const iw = img.naturalWidth || img.width, ih = img.naturalHeight || img.height;
+      const sc = Math.max(260 / iw, 260 / ih), dw = iw * sc, dh = ih * sc;
+      g.save(); g.beginPath(); g.rect(20, 20, 260, 260); g.clip();
+      g.drawImage(img, 20 + (260 - dw) / 2, 20 + (260 - dh) / 2, dw, dh);
+      g.restore();
+    } else {
+      g.fillStyle = '#252d30'; g.fillRect(20, 20, 260, 260);
+    }
+    g.fillStyle = '#2b2118'; g.font = `600 18px ${FONT.mono}`; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText('CAMERA FRAME', 150, 320);
+    c._dirty = true;
+  };
+  drawFrame(null);
+  if (imgUrl && typeof Image !== 'undefined') {
+    const img = new Image(); img.crossOrigin = 'anonymous';
+    img.onload = () => drawFrame(img);
+    img.src = imgUrl;
+  }
   const n = new Node(UB, [1, 1, 1, 1]); n.tex = c; n.mode = 1; n.scale = [h * 300 / 360, h, 0.003]; return n;
 }
 
@@ -225,8 +242,7 @@ export function polaroid(h = 0.14) {
 export function docHighlight(header, lines, { w = 0.44, h = 0.30, accent = '#a8321f', cw = 760, ch = 520 } = {}) {
   const hi = BRIGHT_ACCENT[accent] || '#ff7b6b';
   const c = cv(cw, ch), g = c.getContext('2d');
-  const n = new Node(UB, [1, 1, 1, 1]);
-  n.tex = c; n.mode = 1; n.scale = [w, h, 0.006];
+  const n = displayMonitor(w, h, c, { flat: false, stand: false, emissive: 0.25, bezel: 0.012, depth: 0.016 });
   let lastKey = '';
   n.set = (active = -1, sweep = 1) => {
     const sw = Math.max(0, Math.min(1, sweep));
@@ -289,4 +305,115 @@ export function drawPath3D(points, { r = 0.0032, color = 'teal', overlay = false
   };
   g.set(0);
   return g;
+}
+
+// Sleek angled countertop POS receipt terminal (matte white/graphite chassis, glowing angled screen, tactile keypad, top thermal receipt slot).
+export function posTerminal({ screenTitle = 'VLA-JEPA BILL', line1 = '5.6 GB  VRAM', line2 = '73 ms / STEP', badge = 'OVER < 2 GB LIMIT' } = {}) {
+  const g = new Node();
+  const body = (w, h, d, c, x, y, z, rough = 0.35, metal = 0.05) => {
+    const n = box(w, h, d, c, x, y, z); n.mat = [rough, metal, 0]; return n;
+  };
+  const whiteShell = [0.95, 0.96, 0.97, 1], sideShell = [0.86, 0.88, 0.90, 1], darkTrim = [0.14, 0.16, 0.19, 1], darkKey = [0.22, 0.25, 0.29, 1];
+
+  // Lower flat footprint + angled wedge body
+  g.add(body(0.20, 0.022, 0.28, sideShell, 0, 0.011, 0, 0.42, 0.08));
+  g.add(body(0.204, 0.055, 0.16, whiteShell, 0, 0.044, -0.055, 0.30, 0.04));
+  // Rear rounded paper-roll housing
+  const rollDrum = cyl(0.052, 0.198, darkTrim, 0, 0.072, -0.105);
+  rollDrum.rot = quat.euler(0, 0, Math.PI / 2); rollDrum.mat = [0.35, 0.15, 0];
+  g.add(rollDrum);
+  // Top thermal paper slot lip
+  g.add(body(0.152, 0.010, 0.018, [0.06, 0.07, 0.08, 1], 0, 0.123, -0.092, 0.5, 0.1));
+
+  // Angled face deck (tilted ~26 deg toward camera)
+  const deck = new Node();
+  deck.pos = [0, 0.066, 0.010];
+  deck.rot = quat.euler(-0.45, 0, 0);
+  deck.add(body(0.196, 0.024, 0.270, whiteShell, 0, -0.010, 0, 0.28, 0.05));
+  deck.add(body(0.178, 0.004, 0.246, darkTrim, 0, 0.003, -0.002, 0.25, 0.15));
+
+  // Glowing touchscreen canvas (upper half of deck)
+  const scCv = cv(512, 340), gx = scCv.getContext('2d');
+  gx.fillStyle = '#0f1419'; gx.fillRect(0, 0, 512, 340);
+  gx.fillStyle = '#1b242c'; gx.fillRect(16, 16, 480, 52);
+  gx.fillStyle = '#6ee7d8'; gx.font = `700 24px ${FONT.mono}`; gx.textAlign = 'left'; gx.textBaseline = 'middle';
+  gx.fillText(screenTitle, 32, 42);
+  gx.fillStyle = '#faf7f0'; gx.font = `700 54px ${FONT.display}`;
+  gx.fillText(line1, 32, 134);
+  gx.fillStyle = 'rgba(250,247,240,0.82)'; gx.font = `600 36px ${FONT.mono}`;
+  gx.fillText(line2, 32, 200);
+  gx.fillStyle = '#a8321f'; gx.fillRect(32, 248, 448, 62);
+  gx.fillStyle = '#faf7f0'; gx.font = `700 28px ${FONT.mono}`; gx.textAlign = 'center';
+  gx.fillText(badge, 256, 280);
+  const scr = new Node(UP, [1, 1, 1, 1]);
+  scr.tex = scCv; scr.mode = 1; scr.mat = [0.2, 0, 0.9]; scr.shadow = false;
+  scr.rot = quat.euler(-Math.PI / 2, 0, 0);
+  scr.scale = [0.162, 0.108, 1];
+  scr.pos = [0, 0.0065, -0.056];
+  deck.add(scr);
+
+  // Tactile Ingenico-style keypad below touchscreen (3x3 numpad + red/yellow/green action row)
+  for (let r = 0; r < 3; r++) {
+    for (let c = 0; c < 3; c++) {
+      deck.add(body(0.044, 0.005, 0.018, [0.84, 0.86, 0.88, 1], (c - 1) * 0.052, 0.006, 0.022 + r * 0.024, 0.4, 0.05));
+    }
+  }
+  const actCols = [[0.82, 0.22, 0.18, 1], [0.92, 0.74, 0.20, 1], [0.18, 0.66, 0.36, 1]];
+  actCols.forEach((colV, c) => {
+    deck.add(body(0.044, 0.006, 0.020, colV, (c - 1) * 0.052, 0.0065, 0.096, 0.35, 0.05));
+  });
+  // Front card-dip slot
+  g.add(body(0.11, 0.006, 0.012, [0.06, 0.07, 0.08, 1], 0, 0.018, 0.138, 0.5, 0.1));
+  g.add(deck);
+  return g;
+}
+
+// Realistic studio reference monitor / tabletop console display:
+// Flat 2-triangle UP glass pane (zero side faces, zero bevel UV smear) recessed inside a 4-rail anodized aluminum bezel + back chassis.
+export function displayMonitor(w, h, tex, { flat = false, stand = false, emissive = 0.35, bezel = 0.016, depth = 0.022 } = {}) {
+  const root = Object.assign(new Node(), { _atomic: 'screen' });
+  const holder = new Node();
+  if (flat) {
+    holder.rot = quat.euler(-Math.PI / 2, 0, 0);
+    holder.pos = [0, depth * 0.5, 0];
+  }
+  root.add(holder);
+
+  const shellCol = [0.09, 0.11, 0.13, 1];     // matte anodized dark aluminum
+  const trimCol  = [0.24, 0.27, 0.31, 1];     // machined brushed aluminum edge trim
+  const chinCol  = [0.12, 0.14, 0.17, 1];     // lower chin bar
+  const b = bezel, d = depth, lip = 0.004;
+
+  // Solid back chassis behind the glass
+  const back = box(w + b * 2, h + b * 2, d - lip, shellCol, 0, 0, -(d - lip) * 0.5 - 0.001);
+  back.mat = [0.32, 0.72, 0];
+  // Outer machined metallic perimeter trim (slightly inset in Z for crisp specular edge)
+  const trimT = box(w + b * 2 + 0.004, 0.004, d * 0.75, trimCol, 0,  h * 0.5 + b + 0.001, -d * 0.42); trimT.mat = [0.22, 0.85, 0];
+  const trimB = box(w + b * 2 + 0.004, 0.004, d * 0.75, trimCol, 0, -h * 0.5 - b - 0.001, -d * 0.42); trimB.mat = [0.22, 0.85, 0];
+  const trimL = box(0.004, h + b * 2 + 0.004, d * 0.75, trimCol, -w * 0.5 - b - 0.001, 0, -d * 0.42); trimL.mat = [0.22, 0.85, 0];
+  const trimR = box(0.004, h + b * 2 + 0.004, d * 0.75, trimCol,  w * 0.5 + b + 0.001, 0, -d * 0.42); trimR.mat = [0.22, 0.85, 0];
+
+  // 4 raised bezel rails physically framing the recessed flat glass screen
+  const railT = box(w + b * 2, b, lip + 0.003, shellCol, 0,  h * 0.5 + b * 0.5, lip * 0.5 - 0.001); railT.mat = [0.26, 0.65, 0];
+  const railB = box(w + b * 2, b * 1.25, lip + 0.003, chinCol, 0, -h * 0.5 - b * 0.625, lip * 0.5 - 0.001); railB.mat = [0.28, 0.65, 0];
+  const railL = box(b, h, lip + 0.003, shellCol, -w * 0.5 - b * 0.5, 0, lip * 0.5 - 0.001); railL.mat = [0.26, 0.65, 0];
+  const railR = box(b, h, lip + 0.003, shellCol,  w * 0.5 + b * 0.5, 0, lip * 0.5 - 0.001); railR.mat = [0.26, 0.65, 0];
+
+  // Subtle status LED on bottom-right chin
+  const led = box(0.008, 0.003, 0.002, [0.43, 0.91, 0.85, 1], w * 0.5 - 0.018, -h * 0.5 - b * 0.62, lip + 0.001);
+  led.mat = [0.2, 0, 1.4]; led.shadow = false;
+
+  // Flat 2-triangle UP screen quad (zero side faces, zero chamfer UV distortion)
+  const scr = new Node(UP, [1, 1, 1, 1]);
+  scr.tex = tex; scr.mode = 1; scr.mat = [0.14, 0.04, emissive]; scr.shadow = false;
+  scr.scale = [w, h, 1]; scr.pos = [0, 0, 0.0005];
+
+  holder.add(back, trimT, trimB, trimL, trimR, railT, railB, railL, railR, led, scr);
+
+  if (stand && !flat) {
+    const neck = box(0.065, 0.042, 0.018, trimCol, 0, -h * 0.5 - b * 1.25 - 0.018, -0.010); neck.mat = [0.24, 0.82, 0];
+    const foot = box(Math.min(0.46, w * 0.52), 0.012, 0.095, trimCol, 0, -h * 0.5 - b * 1.25 - 0.042, -0.002); foot.mat = [0.24, 0.82, 0];
+    holder.add(neck, foot);
+  }
+  return root;
 }

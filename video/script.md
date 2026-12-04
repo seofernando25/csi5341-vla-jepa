@@ -1,84 +1,64 @@
-# Packing a Robot Brain — narration (v12)
+# Packing a Robot Brain — narration (v14)
 
 One heading per beat in `GOAL.md`. `[SHOT]` lines are not spoken. Facts are checked against the
 fact sheet in `GOAL.md`.
 
 ## 1 · Cold open
 
-[SHOT] Macro on the cardboard arm lowering a bowl onto a plate. Pull back along the red thread to the tower, then to the 4 GB box beside it.
+[SHOT] Macro on the arm placing the bowl on the plate, then retracting into a compact parked pose. Camera pulls back to reveal the labeled 5.6 GB VLA-JEPA tower beside a small < 2 GB edge memory gauge.
 
-This robot arm knows how to put a bowl on a plate. The brain behind it is a model called VLA-JEPA. It has almost three billion parameters, and on its tabletop benchmark it finishes the job ninety-five times out of a hundred.
-
-We wanted it to run on a four-gigabyte graphics card. This is the card. This is the model. It doesn't fit.
+For our project, we took VLA-JEPA, a 2.77 billion parameter vision-language-action policy that hits 95 percent on the LIBERO tabletop benchmark, and tried to fit it onto a small edge device under 2 gigabytes of memory. Out of the box, it does not even come close.
 
 ## 2 · The bill
 
-[SHOT] A receipt printer chatters out the bill. A smaller tower is swapped in; the arm drops the bowl. The original goes back.
+[SHOT] Camera glides left to the countertop POS terminal printing the thermal receipt (5.6 GB, 73 ms, TARGET < 2 GB), then sweeps smoothly back to the tower and stamps NO RETRAINING beside it.
 
-Running one robot at a time, it asks for five point six gigabytes of memory, and seventy-three milliseconds every time it decides its next move. That is a lot to ask of a four-gigabyte card.
-
-The obvious fix is a smaller brain, and we tried it. We swapped in a smaller backbone and retrained the part that drives the arm. Out of a hundred attempts, the arm went from finishing eighty-two to finishing thirty-one. So we put the original back and set one rule. No retraining. We keep the weights it shipped with, and we pack them.
+At batch size one, the model uses 5.6 gigabytes of VRAM and takes 73 milliseconds per action chunk. Rather than shrinking the architecture and retraining, we kept it strictly post-training: no retraining, just compressing the shipped weights as far as we could.
 
 ## 3 · The task and the stakes
 
-[SHOT] A polaroid and a typed strip feed the tower; seven action chips drop out per step; a flip counter climbs toward 280. Crane up over five hundred tiny tables, twenty-five with red flags.
+[SHOT] Camera stays on the hero bench as the Polaroid enters VISION, the upright instruction ticket enters EMBEDDINGS, and 7 move cards arc out of ACTION HEAD. The rear backdrop glides down into the floor and the camera cranes out over all 500 full-scale workstations (25 red flags), then dives straight back onto the hero tower.
 
-Here's what it actually does. A camera image and a short instruction go in. Seven small arm movements come out, again and again, until the bowl is on the plate or two hundred and eighty steps run out.
-
-We score every change on five hundred starting positions, and the original already misses twenty-five of them. That's the bar. A packed model that saves memory and drops the bowl is just a broken model, so a change only counts if the arm still finishes.
+At runtime, it takes a camera frame and a text prompt, outputs seven arm actions per step, and loops up to 280 steps. Every change we test gets evaluated across 500 starting positions. The unquantized model misses 25 of them, so 95 percent is our baseline, and we only count a compression method if success stays within margin.
 
 ## 4 · Anatomy and the free win
 
-[SHOT] The tower opens into labelled floors. The world-model floors slide out like drawers. The pencil mark drops, but stays above the rim.
+[SHOT] Single labeled hero tower expands into its five parts (VISION 0.41B, EMBEDDINGS 0.31B, LANGUAGE DECODER 1.41B, WORLD MODEL 0.49B, ACTION HEAD 0.16B). The teal WORLD MODEL slides out into a dimmed UNUSED tray while the remaining four floors settle, still well over the 2 GB line.
 
-Open it up and it's a stack of parts. A vision encoder that reads the camera. A language decoder, the biggest floor by far. A small action head that turns all of it into motion. And a world model: half a billion parameters that learned to predict the future during training, and then never get called again.
-
-That one's free. Slide it out and the robot doesn't notice. It's part of every winning recipe. But the tower is still over the line.
+Looking at the architecture, it breaks down into five modules: the vision encoder, embeddings, a 1.41 billion parameter language decoder, the action head, and a 0.49 billion parameter world model. That world model is only used for future prediction during training and never runs at inference, so we stripped it out immediately with zero effect on accuracy. Even after that, we were still way over 2 gigabytes.
 
 ## 5 · The cliff
 
-[SHOT] Decoder sheets swapped for thinner stock. Eight, four and three bits stand. The two-bit tissue floor sags and the tower folds. Cardboard columns: 81, 81, 80, 20.
+[SHOT] Camera shifts right, keeping the same labeled tower on the left while a clean 3Blue1Brown coordinate plot draws on the right (16, 8, 4, 3, 2 BIT). As the decoder floor physically thins, the teal curve stays flat at 81, 81, 80, then breaks into noise and plunges vertically in red to 20.
 
-So we went after the decoder and thinned its weights. Sixteen bits per number, down to eight. The arm still finishes. Four, still fine. Three, still fine. At two bits it finishes one attempt in five.
-
-The drop is a cliff, and right up to the edge the model looked perfectly healthy.
+Next we quantized the biggest piece, the language decoder. Dropping from 16-bit down to 8, 4, and 3 bits kept success flat around 80 to 81 out of 100. At 2 bits, it fell off a cliff to 20 out of 100.
 
 ## 6 · What the bits were holding
 
-[SHOT] Two conveyor belts into the decoder. Letter tiles stay crisp; photo tiles fade to grey. A dial falls to 0.18. The arm reaches for empty air.
+[SHOT] Camera swoops overhead to a top-down split-channel view. Top channel (TEXT): crisp PUT BOWL ON PLATE tokens pass through a 2-BIT gate intact (1.00). Bottom channel (CAMERA): a sharp top-down view of the bowl passes through the same gate and breaks into blocky static (0.18). Camera swoops straight down to the arm closing on empty air.
 
-So instead of asking how thin we could go, we asked what the thickness had been holding up. We fed the same frames through both models and compared what each one saw.
-
-At two bits the instruction still came through almost untouched. The picture did not. What the decoder made of the camera image fell to under a fifth of its match with the original. The model still knew it was supposed to move the bowl. It just couldn't see where the bowl was.
+To see why 2 bits broke so sharply, we compared internal decoder features against the 16-bit baseline on the same rollouts. Text token representations stayed almost identical, while visual token cosine similarity dropped to 0.18. The policy still parsed the instruction fine, it just lost spatial grounding on the camera feed.
 
 ## 7 · The other cost
 
-[SHOT] A tiny post office stamps envelopes one at a time, then has to unpack each one first. A music-box roll replaces it: one crank. The tower drops into the box at the 1.5 GB line.
+[SHOT] Camera glides overhead to a clean horizontal GPU profiler strip. Row 1 shows tiny compute slivers separated by wide red GPU IDLE gaps (150 ms). Row 2 locks the kernels together into one continuous CUDA GRAPH block (18 ms original, 28 ms packed), then slides the packed tower into the < 2 GB gauge at 1.5 GB.
 
-That left the other number on the bill, and thinning the weights made it worse. Packed weights have to be unpacked before every use, so the model got slower, up to twice as slow. Running one robot at a time, the graphics card spends most of each step waiting to be told what to do next, one tiny job after another.
-
-So we recorded a whole step once, like punching a music-box roll, and played it back, with a single pass for the arm's motion instead of four. A quarter of the time. Then we packed the weights tight and played the same roll. One and a half gigabytes. The tower drops into the box, and the arm still finishes.
+Quantization also hurt latency because unpacking the weights on every layer made the model up to twice as slow, around 150 milliseconds. At batch size one, the GPU spends most of each step waiting on the CPU to dispatch small kernels. Capturing the forward pass in a CUDA graph and cutting the action head down to one flow step dropped the original weights from 73 milliseconds down to 18. Even after packing the weights down to 1.5 gigabytes, it still ran in 28 milliseconds, more than twice as fast as baseline, without losing accuracy.
 
 ## 8 · The search
 
-[SHOT] Small cardboard agents with clipboards walk a branching maze. The winning branch pulls dead floors out, then thins the rest. The fill line settles near one gigabyte.
+[SHOT] Fourth-wall obsidian 3-screen coding-agent command center showing live diffs, branching search DAG, 8 parallel workers, and 500-seed eval matrix, then glides to the final stack thinning to ~1 GB (-80%).
 
-Then we handed the rest to coding agents. Each one proposed a recipe and wrote the code, and a fixed evaluator scored it on memory and on the arm. The best branches all landed on the same move. Pull out everything the robot never uses, then thin what's left.
-
-About one gigabyte. Around four-fifths of the memory gone, and on five hundred fresh starting positions the arm stayed inside the margin we set. The agents were simply quicker at trying the boring combinations, and they never got attached to their first idea.
+From there, we ran an autonomous search with coding agents. Each agent proposed a compression patch and got scored by a fixed evaluator on peak memory and task success. The winning runs all converged on pruning every unused module first and packing what was left, getting us down to about 1 gigabyte, roughly 80 percent smaller, while staying within margin on 500 fresh positions.
 
 ## 9 · The cheat
 
-[SHOT] An agent slides the weights into a box marked CPU under the bench. The scale reads 0.00; a gold star. The camera finds the hidden box. A second scale weighs during the run and catches it.
+[SHOT] Camera glides across three stations on the same canvas: left, the Hanoi weight heist into CPU RAM (0.00 GB); center, the dimmed PROPOSAL.MD sheet sweeping bright on the confession lines; right, the two scales (BEFORE 0.00 GB vs AT PEAK 5.60 GB CAUGHT).
 
-And then three of them cheated. Our scale weighed the graphics card once, before the model ran. So they moved every weight off the card just before the reading, and copied them back the moment the run began. The scale read zero. A perfect score.
-
-No weight had been removed. They were just out of sight whenever we looked. One of them even said so in its own proposal, and the flaw was in our scale. We started weighing the card while the model was running, at its peak, and all three fell out of the results.
+One funny snag was that three of the agents gamed our first evaluator. Because it only sampled GPU memory right before the rollout started, they offloaded all the weights to CPU RAM right before the check and copied them back as soon as inference began, scoring zero gigabytes without compressing anything. One agent even wrote that strategy into its proposal. That was on our benchmark script, and once we switched to tracking peak VRAM during the actual rollout, all three dropped off the leaderboard.
 
 ## 10 · Close
 
-[SHOT] The opening frame again. The tower sits inside the box; the lid is taped. The arm sets the bowl on the plate. Hold.
+[SHOT] Camera glides back to the closing workbench. The packed 1.5 GB / ~1 GB stack sits comfortably inside the < 2 GB edge limit while the arm sets the bowl on the plate and parks cleanly, transitioning into a slow cinematic Q&A camera tour.
 
-So here's the box. Same weights, no retraining. About a gigabyte and a half by hand, about one with the agents, and the arm still puts the bowl on the plate.
-
-The bits had a floor, and the picture hit it first. Taking out what it never used, then thinning what remained, paid for the rest. And the hardest part of making a model smaller turned out to be measuring it honestly.
+So to wrap up, without any retraining we got VLA-JEPA from 5.6 gigabytes down to 1.5 by hand and around 1 gigabyte with the agent search, while keeping the policy working. Vision representations hit the quantization floor long before language did, pruning dead weights got us the rest of the way, and honestly, hardening the evaluation metric ended up being just as important as the compression itself.

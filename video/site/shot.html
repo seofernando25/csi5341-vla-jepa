@@ -1,9 +1,9 @@
 <!doctype html><head><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@700&family=IBM+Plex+Mono:wght@500;700&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet"></head><body style="margin:0"><canvas id="c" width="960" height="540" style="width:960px;height:540px"></canvas><pre id="log"></pre>
 <script type="module">
-import { Renderer } from './js/gl.js'; import { loadAssets } from './js/glb.js'; import { A } from './js/scenes_a.js'; import { B } from './js/scenes_b.js'; import { Cc } from './js/scenes_c.js';
-const S = { ...A, ...B, ...Cc }, q = new URLSearchParams(location.search), beat = +q.get('b'), i = +q.get('a'), u = +q.get('u');
+import { Renderer } from './js/gl.js'; import { loadAssets } from './js/glb.js'; import { buildWorld } from './js/world.js';
+const q = new URLSearchParams(location.search), beat = +q.get('b'), u = +q.get('u'), g = (beat - 1) + u;
 if (q.get('w') && q.get('h')) { const cv = document.getElementById('c'); cv.width = +q.get('w'); cv.height = +q.get('h'); cv.style.width = q.get('w') + 'px'; cv.style.height = q.get('h') + 'px'; }
 const log = (m) => (document.getElementById('log').textContent += m + '\n');
 window.onerror = (m, s, l) => log('ERR ' + m + ' ' + s + ':' + l);
-try { await Promise.all([document.fonts.ready, loadAssets(['arm_base','arm_joint','arm_hand','bowl','plate','spool','monitor','pliers'])]); const r = new Renderer(document.getElementById('c')), sc = S[beat][i][1](), cam = sc.cam(u); sc.tick(u, u * 20, sc.cam); r.render(sc, cam); log('ok'); } catch (e) { log('EXC ' + e.stack); }
+try { await Promise.all([document.fonts.ready, loadAssets(['arm_base','arm_joint','arm_hand','bowl','plate','spool','monitor','pliers','studio_wall'])]); const r = new Renderer(document.getElementById('c')), sc = buildWorld(), cam = sc.cam(g); sc.tick(g, g * 30, sc.cam); r.render(sc, cam); log('ok'); } catch (e) { log('EXC ' + e.stack); }
 </script>

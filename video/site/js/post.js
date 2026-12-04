@@ -32,17 +32,17 @@ void main(){
   float z0 = lin(texture(uD, vUV).r);
   // screen-space ambient occlusion (depth-difference, rotated disc)
   float ao = 0.0, rot = ign(gl_FragCoord.xy) * 6.2832, rad = clamp(0.35 / z0, 3.0, 26.0);
-  for (int i = 0; i < 14; i++) {
-    float a = rot + float(i) * 2.399, r = rad * sqrt((float(i) + 0.5) / 14.0);
+  for (int i = 0; i < 10; i++) {
+    float a = rot + float(i) * 2.399, r = rad * sqrt((float(i) + 0.5) / 10.0);
     float zs = lin(texture(uD, vUV + vec2(cos(a), sin(a)) * r * uPx).r), dz = z0 - zs;
     ao += smoothstep(0.004, 0.03, dz) * (1.0 - smoothstep(0.08, 0.5, dz));
   }
-  ao = 1.0 - clamp(ao / 14.0 * 1.15, 0.0, 0.75);
+  ao = 1.0 - clamp(ao / 10.0 * 1.15, 0.0, 0.75);
   // depth of field: only blur genuinely out-of-focus pixels; smooth depth weight prevents edge shimmer
   float c0 = coc(z0); vec3 acc = texture(uC, vUV).rgb; float wsum = 1.0;
   if (c0 > 0.5) {
-    for (int i = 0; i < 28; i++) {
-      float a = rot + float(i) * 2.399, r = sqrt((float(i) + 0.5) / 28.0) * c0;
+    for (int i = 0; i < 20; i++) {
+      float a = rot + float(i) * 2.399, r = sqrt((float(i) + 0.5) / 20.0) * c0;
       vec2 uv = vUV + vec2(cos(a), sin(a)) * r * uPx; float zs = lin(texture(uD, uv).r), cs = coc(zs);
       float fg = smoothstep(-0.02, 0.02, z0 - zs);
       float w = mix(smoothstep(0.0, 1.0, cs / max(r, 0.5)), 1.0, fg);
@@ -91,10 +91,22 @@ export class Post {
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   }
   begin() { const gl = this.r.gl; gl.bindFramebuffer(gl.FRAMEBUFFER, this.msFb); }
+  loc(prog, name) {
+    const m = prog._u || (prog._u = {});
+    return name in m ? m[name] : (m[name] = this.r.gl.getUniformLocation(prog, name));
+  }
   pass(prog, fb, w, h, binds, uni) {
     const gl = this.r.gl; gl.useProgram(prog); gl.bindFramebuffer(gl.FRAMEBUFFER, fb); gl.viewport(0, 0, w, h);
-    binds.forEach(([name, tex], i) => { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, tex); gl.uniform1i(gl.getUniformLocation(prog, name), i); });
-    for (const [k, v] of Object.entries(uni || {})) { const l = gl.getUniformLocation(prog, k); v.length === 2 ? gl.uniform2fv(l, v) : v.length === 4 ? gl.uniform4fv(l, v) : gl.uniform1f(l, v); }
+    for (let i = 0; i < binds.length; i++) {
+      const [name, tex] = binds[i];
+      gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, tex); gl.uniform1i(this.loc(prog, name), i);
+    }
+    for (const [k, v] of Object.entries(uni || {})) {
+      const l = this.loc(prog, k);
+      if (v.length === 2) gl.uniform2fv(l, v);
+      else if (v.length === 4) gl.uniform4fv(l, v);
+      else gl.uniform1f(l, v);
+    }
     gl.bindVertexArray(this.vao); gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
   // Resolve the MSAA target and compose to the canvas. fx: {focus, aperture, grain, vignette}

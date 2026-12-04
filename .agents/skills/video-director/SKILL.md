@@ -1,54 +1,49 @@
 ---
 name: video-director
-description: Direct, audit, and iterate on the WebGL2 presentation film (video/site/). Use whenever editing scenes, typography, camera paths, or lighting, or when reviewing rendered frames for projector legibility, clipping, z-fighting, or narrative pacing.
+description: Direct, audit, and iterate on the unified zero-cut WebGL2 presentation film (video/site/). Use whenever editing world.js, Forma assets, narration script, captions, camera paths, or lighting, or when reviewing rendered frames for pop-ins, intersections, z-fighting, or framerate.
 ---
 
 # Video Director & Visual Auditor
 
-Review rendered pixels, never code alone. Every edit to `video/site/` must pass static typography checks, visual screenshot verification at both 16:9 and narrow/4:3 projector ratios, and live Mutagen auto-sync.
+Review rendered pixels and automated 3D scene-graph checks, never code alone. Every edit to `video/site/` must pass static typography checks, unified-world 3D collision and pop-in audits, visual screenshot verification, and live Mutagen auto-sync.
 
-## 1. Aesthetic & Typography Standards
+## 1. Narrative & Script Standards (`video/script.md`)
 
-- **Borderless Apple-keynote typography**: Do **not** wrap scene callouts or opening titles in opaque cards, paper rectangles, or thick colored side borders. Render luminous off-white (`#faf7f0`) display text (`Space Grotesk` 700) with a soft dark drop-shadow halo over a rich, dark spotlight-lit studio background (`#252d30` pegboard, low ambient fill, warm key sun, strong vignette).
-- **Keyword-only copy**: Voice narration carries the explanation. On-screen text is strictly short keywords and numbers (`VISION 0.41B`, `8-BIT`, `81/100`, `20/100 CLIFF`, `~1 GB -80%`, `AT PEAK CAUGHT`). Never write full-sentence subtitles on callouts (enforced at `<= 3` words by `video/tools/audit_text.py`).
-- **Banned characters**: Zero emojis (use crisp monochrome inline SVG for UI icons). Zero middle dots (`·`, U+00B7 — use `/` or space). Zero Unicode minus (`−`, U+2212) in stencil/mono text (use ASCII `-`).
-- **Font loading**: Google Fonts (`Space Grotesk`, `IBM Plex Mono`, `Barlow Condensed`) are loaded in `index.html` and `shot.html` and awaited via `document.fonts.ready` before any WebGL canvas texture is generated.
-- **High-resolution canvas textures**: Default `textCanvas` size is `160px`; LCD displays (`kitchenScale`) render at `512x192` in `IBM Plex Mono` with the label integrated into the bezel rather than faint floor text.
+- **Student presentation tone (`v13`)**: Plain, factual, conversational grad-school voice. Target framing is a **small edge device (`< 2 GB`)**, pushing toward `~1 GB`. Do not reintroduce the old `4 GB` framing or the smaller-backbone (`82 -> 31`) detour.
+- **No AI-isms**: Avoid formulaic antithesis (`"It is not X, it is Y"`, `"Even X, so Y"`, `"Nothing was X, just Y"`), dramatic hype (`"every good recipe starts here"`), and em dashes.
+- **Captions (`main.js`, `style.css`)**: Compact single-line floating pill (`<= 6` words per chunk) with active-word gold highlight (`#ffd166`) driven by Whisper word timings in `site/data/timeline.json`.
 
-## 2. WebGL2 Rendering & Geometry Invariants
+## 2. Unified Zero-Cut Architecture & Scene Organization (`world.js`, `player.js`)
 
-| Invariant | Rule | Failure prevented |
-|---|---|---|
-| Cutting mat top | `y = 0.006` (`workshop.js`) | Never place props, box floors, envelopes, or bars at `y <= 0.006`. Rest items at `y >= 0.008` (trays/bars) or `y >= 0.012` (boxes/towers). |
-| Post-FX overlay pass | `node.overlay = true` (`node.js`, `gl.js`) | Renders callouts, leader lines, and graph curves **after** `post.finish()` with `gl.clear(gl.DEPTH_BUFFER_BIT)` — prevents cutting-mat clipping and DOF blur. |
-| Zero-scale guard | Never pass `0` scale to a drawn mesh | `inverse(mat3(M))` on singular matrices produces `NaN` normals and solid black squares in bloom (`gl.js` guards this in `draw()`, and scenes should gate `.visible`). |
-| Responsive framing | Preserve 16:9 horizontal FOV when `aspect < 16/9` (`gl.js`) | Full-bleed edge-to-edge scaling on 4:3 projectors and split-screen monitors with **zero black bars** and **zero horizontal cropping**. |
-| Large grids (`a3b`) | `workshop({ w: 12, d: 9, mat: false, props: false })` | Prevents mat z-fighting and workshop props (pliers, monitors) from poking through the 500-table grid. |
-| Mass instancing | `assetParts(name)` + `assetBatch()` (`glb.js`, `extras.js`) | Instanced Forma GLB meshes (`arm_base`, `arm_joint`, `arm_hand`, `plate`, `bowl`) for all 500 tables; populate static batches once. |
-| Continuous takes | Prefer one continuous `aN()` over mid-sentence cuts | Avoids jarring teleports when the same hero prop (e.g. model tower in Beats 4 & 5) evolves through an argument. |
+- **One persistent 3D world**: All 10 beats live as spatial zones on a single continuous studio floor in `video/site/js/world.js`, driven by one global progress parameter `g` (`0..10`) and one continuous Hermite camera `path()`. `player.js` advances across beat audio boundaries with `autoAdvance = true` (zero `#dip` flash, zero camera snap).
+- **Zero-pop-in occlusion invariant**: Never toggle `.visible = true` or `false` on any prop, group, or instanced `Batch` (such as Beat 3's 500-table `warehouse`) while any part of its bounding box is unoccluded inside the 16:9 camera frustum. Either:
+  1. Place non-hero geometry strictly behind the raised `studio_wall` scrim (`z < -0.84`) or outside the horizontal frustum before toggling, OR
+  2. Animate it physically (slide up from below the floor, scale smoothly over `>= 0.12` beat duration, or enter from off-screen).
+- **Continuous kinematics (`stage.js`, `props.js`)**: All robot arm motion runs through the analytical 2-link IK solver (`armPose`). Every cycle starts and ends at the compact `park` posture; looping beats (Beat 3) use `task().set(..., 'loop')` over an exact integer number of round-trips so neither the arm nor the bowl ever snaps.
+- **Real assets over placeholders**: Use Forma `.fp -> .glb` 3D geometry (`studio_wall.glb`, `arm_*.glb`, `bowl.glb`, `plate.glb`) instead of flat stretched textures, and use real experiment media (`assets/real-rollout.jpg`) in Beat 3's Polaroid and Beat 6's 2-bit visual collapse channel.
 
-## 3. Iteration & Audit Loop
+## 3. Performance & Rendering Invariants (`gl.js`, `post.js`, `extras.js`, `world.js`)
 
-Run this loop after every visual edit:
+- **Distance-adaptive depth precision**: `gl.js` scales `near` dynamically with camera distance (`Math.max(0.03, Math.min(0.6, camDist * 0.025))`) and passes `near`/`far` to `post.finish()` to prevent z-fighting during wide crane-outs.
+- **Fast dynamic canvases**: Mark animated 2D canvases with `cv._dynamic = true` so `gl.js` updates them in place via `texSubImage2D` without rebuilding mipmaps. Give multi-screen beats (Beat 8) independent per-screen dirty keys.
+- **Zone & bay frustum culling**: Cull off-screen studio zones and `studio_wall` bays (`Math.abs(bayX - camX) < 4.5`) so active draw items stay around ~150/frame.
+- **Precomputed mass kinematics**: `field()` in `extras.js` uses a 128-step precomputed kinematic LUT (`lutOk`/`lutFail`) for the 500 robots (zero per-frame IK or heap allocations).
+- **Typography hygiene**: Borderless luminous off-white `calloutCard` overlays (`node.overlay = true`), `<= 3` words per subtitle, zero emojis, zero middle dots (`·`), zero Unicode minus (`−`) in mono/stencil text.
 
-1. **Map timestamp to `(beat, act, u)`**: Read `video/site/data/timeline.json` (`start`, `duration`, `sentences`) and the scene share array in `scenes_a/b/c.js`. Align reveals to spoken sentence boundaries.
-2. **Static typography & hygiene gate**:
+## 4. Mandatory Audit & Verification Loop
+
+Run after every edit to `video/site/` or `video/script.md`:
+
+1. **Static typography & syntax gate**:
    ```sh
+   node --check video/site/js/world.js
    python3 video/tools/audit_text.py
    ```
-   Must report `ISSUES: 0` (flags emojis, `·`, Unicode minus in stencil/mono, and verbose subtitles).
-3. **Headless Chrome screenshot verification** (always inspect rendered pixels):
-   - Serve `video/site/` locally on an ephemeral port and capture `shot.html?b=<beat>&a=<act>&u=<u>` at `960x540` (16:9) and, for wide scenes, `shot.html?b=<beat>&a=<act>&u=<u>&w=720&h=600` (4:3 projector check).
-   - Check every screenshot for:
-     - Edge cropping on left/right borders (especially on narrow viewports)
-     - Overlapping text or colliding badges (`calloutCard` auto-measures widths, but verify world-space separation between adjacent cards)
-     - Props clipping each other or the cutting mat
-     - Z-fighting on horizontal surfaces (`y = 0.006` mat)
-     - Contrast and readability at classroom-projector distance
-     - Architectural accuracy (e.g., Polaroid routes to `VISION`, text routes to `EMBEDDINGS`, weights match `HANDOFF.md` facts)
-4. **Live auto-sync verification**:
+   Must report `ISSUES: 0`.
+2. **Unified 3D scene-graph gate** (checks all 10 beats, 200 frames):
    ```sh
-   mutagen sync list
+   python3 video/tools/audit_scene.py --steps 20
    ```
-   Confirm session `vla-site` is connected on both ends and `Status: Watching for changes`. Preview live hot-reload at `https://brain.ohrats.party/?dev=1`. Do **not** clobber collaborator edits with manual `scp` while Mutagen is active.
-5. **Commit cleanly**: `video/.gitignore` excludes heavy media (`voice/`, `out/`, `frames/`, `vendor/`, Blender `kit/`). Commit only tracked source/docs changes.
+   Must report **`0 finding(s)`** across all five checks: `[FLOOR-CLIP]` (intra-tower floors), `[PROP-CLIP]` (general 3D AABB intersections), `[POP-IN]`/`[POP-OUT]` (frustum + scrim-occlusion visibility toggles), `[EDGE-CLIP]` (16:9 and 4:3), and `[OVERLAP]` (2D overlay cards).
+3. **Visual verification**: Capture headless Chrome screenshots via `shot.html?b=<beat>&a=0&u=<u>&w=960&h=540` (and verify live at `https://brain.ohrats.party/?dev=1`).
+4. **Live Mutagen check**: Run `mutagen sync list` to confirm `vla-site` is connected on both ends (`Status: Watching for changes`).

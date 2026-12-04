@@ -100,7 +100,7 @@ function assetBatch(name, capacity, tint = {}) {
   };
 }
 
-// 25 x 20 full-scale workstations, each with a high-quality Forma steel arm, black cable bundle, cutting-mat tabletop, plate & bowl; 25 misses carry a red flag.
+// 25 x 20 full-scale workstations with precomputed 128-step kinematic LUT (zero per-frame trig/IK/allocations).
 export function field({ cols = 25, rows = 20, cellX = 1.72, cellZ = 1.56, scale = 1.0, skipHero = -1 } = {}) {
   const g = new Node(), N = cols * rows, S = scale, yTop = 0.056;
   const matTex = cuttingMatTex(512, 270);
@@ -113,17 +113,21 @@ export function field({ cols = 25, rows = 20, cellX = 1.72, cellZ = 1.56, scale 
   const flagPoles = new Batch(UC, 40), flagCloth = new Batch(UB, 40);
   g.add(basesMat, tops, posts, links, cables, flagPoles, flagCloth, ...bases.nodes, ...joints.nodes, ...hands.nodes, ...plates.nodes, ...bowls.nodes);
 
-  const r = rng(11), phase = [], fail = new Set();
-  while (fail.size < 25) {
+  const r = rng(11), phase = new Float32Array(N), fail = new Uint8Array(N);
+  let fCnt = 0;
+  while (fCnt < 25) {
     const idx = Math.floor(r() * N);
-    if (idx !== skipHero) fail.add(idx);
+    if (idx !== skipHero && !fail[idx]) { fail[idx] = 1; fCnt++; }
   }
-  for (let i = 0; i < N; i++) phase.push(r());
+  for (let i = 0; i < N; i++) phase[i] = r();
 
-  // Anchor heroIdx (or grid center) at world [0, 0, 0] so the hero arm IS cell #heroIdx in the center of the 500-table grid.
   const cCol = skipHero >= 0 ? (skipHero % cols) : (cols - 1) / 2;
   const cRow = skipHero >= 0 ? Math.floor(skipHero / cols) : (rows - 1) / 2;
-  const cell0 = (i) => [((i % cols) - cCol) * cellX, 0, (Math.floor(i / cols) - cRow) * cellZ];
+  const cellXArr = new Float32Array(N), cellZArr = new Float32Array(N);
+  for (let i = 0; i < N; i++) {
+    cellXArr[i] = ((i % cols) - cCol) * cellX;
+    cellZArr[i] = (Math.floor(i / cols) - cRow) * cellZ;
+  }
 
   const id = [0, 0, 0, 1];
   const base = [LAYOUT.arm[0] * S, 0, LAYOUT.arm[2] * S];
@@ -133,47 +137,93 @@ export function field({ cols = 25, rows = 20, cellX = 1.72, cellZ = 1.56, scale 
   const yaw = (a, b) => quat.euler(0, Math.atan2(b[2] - a[2], -(b[0] - a[0])), 0);
   const tmp = new Node();
 
-  // Populate static per-table geometry once: dark workbench frames, cutting-mat pads, plates, arm bases, posts, failure flags.
-  for (let i = 0; i < N; i++) {
-    const c = cell0(i), P = (v, dy = 0) => [c[0] + v[0], yTop + dy, c[2] + v[2]];
-    basesMat.push([c[0] + 0.02 * S, 0.020 * S, c[2] + 0.08 * S], id, [1.56 * S, 0.040 * S, 1.06 * S], C.kraft_dark);
-    tops.push([c[0] + 0.02 * S, 0.049 * S, c[2] + 0.08 * S], id, [1.50 * S, 0.014 * S, 1.00 * S], [1, 1, 1, 1]);
-    if (i === skipHero) continue;
-    plates.push(P(plateAt, 0.004), id, [S, S, S]);
-    bases.push(P(base, 0), id, [S, S, S]);
-    setRod(tmp, P(base, 0.01 * S), P(base, 0.07 * S), 0.028 * S);
-    posts.push(tmp.pos, tmp.rot, tmp.scale, steelP);
-    if (fail.has(i)) {
-      flagPoles.push(P([0.42 * S, 0, -0.22 * S], 0.24 * S), id, [0.010 * S, 0.48 * S, 0.010 * S], C.kraft_dark);
-      flagCloth.push(P([0.55 * S, 0, -0.22 * S], 0.40 * S), id, [0.24 * S, 0.14 * S, 0.010 * S], C.red);
-    }
-  }
-
-  g.set = (t, flags = 1) => {
-    links.clear(); cables.clear(); joints.clear(); hands.clear(); bowls.clear();
-    flagPoles.visible = flagCloth.visible = !!flags;
+  // Populate static per-table geometry (rebuilt only when `spread` changes during entrance/exit slide)
+  let lastSpread = -1;
+  const populateStatic = (spread) => {
+    if (Math.abs(spread - lastSpread) < 1e-4) return;
+    lastSpread = spread;
+    basesMat.clear(); tops.clear(); plates.clear(); bases.clear(); posts.clear(); flagPoles.clear(); flagCloth.clear();
     for (let i = 0; i < N; i++) {
       if (i === skipHero) continue;
-      const c = cell0(i), P = (v, dy = 0) => [c[0] + v[0], yTop + dy, c[2] + v[2]], u = ((t / 3.2 + phase[i]) % 1), f = fail.has(i);
-      const tz = f ? 0.20 * S : 0, tgt = [plateAt[0], 0.058 * S, plateAt[2] + tz], up = [tgt[0], 0.15 * S, tgt[2]];
-      const rest = [plateAt[0] + 0.05 * S, 0.22 * S, plateAt[2] + 0.10 * S];
-      const grip = kf([[0, rest], [0.18, [bowlAt[0], 0.13 * S, bowlAt[2]]], [0.3, [bowlAt[0], 0.05 * S, bowlAt[2]]], [0.4, [bowlAt[0], 0.05 * S, bowlAt[2]]], [0.52, [bowlAt[0], 0.14 * S, bowlAt[2]]], [0.7, up], [0.8, tgt], [0.86, tgt], [0.95, [tgt[0], 0.18 * S, tgt[2] + 0.04 * S]], [1, rest]], u);
+      const cx = cellXArr[i] * spread, cz = cellZArr[i] * spread;
+      const P = (v, dy = 0) => [cx + v[0], yTop + dy, cz + v[2]];
+      basesMat.push([cx + 0.02 * S, 0.020 * S, cz + 0.08 * S], id, [1.56 * S, 0.040 * S, 1.06 * S], C.kraft_dark);
+      tops.push([cx + 0.02 * S, 0.049 * S, cz + 0.08 * S], id, [1.50 * S, 0.014 * S, 1.00 * S], [1, 1, 1, 1]);
+      plates.push(P(plateAt, 0.004), id, [S, S, S]);
+      bases.push(P(base, 0), id, [S, S, S]);
+      setRod(tmp, P(base, 0.01 * S), P(base, 0.07 * S), 0.028 * S);
+      posts.push(tmp.pos, tmp.rot, tmp.scale, steelP);
+      if (fail[i]) {
+        flagPoles.push(P([0.42 * S, 0, -0.22 * S], 0.24 * S), id, [0.010 * S, 0.48 * S, 0.010 * S], C.kraft_dark);
+        flagCloth.push(P([0.55 * S, 0, -0.22 * S], 0.40 * S), id, [0.24 * S, 0.14 * S, 0.010 * S], C.red);
+      }
+    }
+  };
+  populateStatic(1);
+
+  // Precompute 128-step kinematic LUT for both passing (0) and failing (1) cycles
+  const STEPS = 128;
+  const buildLut = (isFail) => {
+    const out = new Array(STEPS);
+    const tz = isFail ? 0.20 * S : 0, tgt = [plateAt[0], 0.058 * S, plateAt[2] + tz], up = [tgt[0], 0.15 * S, tgt[2]];
+    const rest = [plateAt[0] + 0.05 * S, 0.22 * S, plateAt[2] + 0.10 * S];
+    const keys = [[0, rest], [0.18, [bowlAt[0], 0.13 * S, bowlAt[2]]], [0.3, [bowlAt[0], 0.05 * S, bowlAt[2]]], [0.4, [bowlAt[0], 0.05 * S, bowlAt[2]]], [0.52, [bowlAt[0], 0.14 * S, bowlAt[2]]], [0.7, up], [0.8, tgt], [0.86, tgt], [0.95, [tgt[0], 0.18 * S, tgt[2] + 0.04 * S]], [1, rest]];
+    for (let k = 0; k < STEPS; k++) {
+      const u = k / STEPS;
+      const grip = kf(keys, u);
       const held = u >= 0.35 && u < 0.84;
       const q = armPose([grip[0] - base[0], grip[1], grip[2] - base[2]], held, S), rot = yaw(q.sh, q.wrist);
-      const at = (p, dy = 0) => [c[0] + base[0] + p[0], yTop + p[1] + dy * S, c[2] + base[2] + p[2]];
-      setRod(tmp, at(q.sh), at(q.el), 0.02 * S); links.push(tmp.pos, tmp.rot, tmp.scale, steelA);
-      setRod(tmp, at(q.el), at(q.wrist), 0.016 * S); links.push(tmp.pos, tmp.rot, tmp.scale, steelB);
-      setRod(tmp, at(q.sh, 0.028), at(q.el, 0.026), 0.005 * S); cables.push(tmp.pos, tmp.rot, tmp.scale, cabCol);
-      setRod(tmp, at(q.el, 0.026), at(q.wrist, 0.012), 0.005 * S); cables.push(tmp.pos, tmp.rot, tmp.scale, cabCol);
-      joints.push(at(q.sh), rot, [S * 0.95, S * 0.95, S * 0.95]);
-      joints.push(at(q.el), rot, [S * 0.8, S * 0.8, S * 0.8]);
-      hands.push([c[0] + base[0] + q.wrist[0], yTop + q.wrist[1] - 0.01 * S, c[2] + base[2] + q.wrist[2]], rot, [S * 0.8, S * 0.8, S * 0.8]);
+      const at = (p, dy = 0) => [base[0] + p[0], yTop + p[1] + dy * S, base[2] + p[2]];
+      setRod(tmp, at(q.sh), at(q.el), 0.02 * S);
+      const l1 = { p: [...tmp.pos], r: [...tmp.rot], s: [...tmp.scale] };
+      setRod(tmp, at(q.el), at(q.wrist), 0.016 * S);
+      const l2 = { p: [...tmp.pos], r: [...tmp.rot], s: [...tmp.scale] };
+      setRod(tmp, at(q.sh, 0.028), at(q.el, 0.026), 0.005 * S);
+      const c1 = { p: [...tmp.pos], r: [...tmp.rot], s: [...tmp.scale] };
+      setRod(tmp, at(q.el, 0.026), at(q.wrist, 0.012), 0.005 * S);
+      const c2 = { p: [...tmp.pos], r: [...tmp.rot], s: [...tmp.scale] };
+      const j1 = at(q.sh), j2 = at(q.el);
+      const hd = [base[0] + q.wrist[0], yTop + q.wrist[1] - 0.01 * S, base[2] + q.wrist[2]];
       let bp, brot = id;
-      if (u < 0.35) bp = P(bowlAt, 0.016 * S);
-      else if (held) bp = [c[0] + grip[0], yTop + grip[1] - 0.034 * S, c[2] + grip[2]];
-      else if (f) { const d = Math.min(1, (u - 0.84) / 0.1); bp = P([tgt[0], 0, tgt[2] + d * 0.06 * S], lerp(0.03 * S, 0.02 * S, d)); brot = quat.euler(0.5 * d, 0, 0.7 * d); }
-      else bp = P(plateAt, 0.024 * S);
-      bowls.push(bp, brot, [S, S, S]);
+      if (u < 0.35) bp = [bowlAt[0], yTop + 0.016 * S, bowlAt[2]];
+      else if (held) bp = [grip[0], yTop + grip[1] - 0.034 * S, grip[2]];
+      else if (isFail) { const d = Math.min(1, (u - 0.84) / 0.1); bp = [tgt[0], yTop + lerp(0.03 * S, 0.02 * S, d), tgt[2] + d * 0.06 * S]; brot = quat.euler(0.5 * d, 0, 0.7 * d); }
+      else bp = [plateAt[0], yTop + 0.024 * S, plateAt[2]];
+      out[k] = { l1, l2, c1, c2, j1, j2, hd, rot, bp, brot };
+    }
+    return out;
+  };
+  const lutOk = buildLut(false), lutFail = buildLut(true);
+  const sJ1 = [S * 0.95, S * 0.95, S * 0.95], sJ2 = [S * 0.8, S * 0.8, S * 0.8], sB = [S, S, S];
+  const pTmp = [0, 0, 0];
+
+  g.set = (t, flags = 1, spread = 1) => {
+    populateStatic(spread);
+    links.clear(); cables.clear(); joints.clear(); hands.clear(); bowls.clear();
+    flagPoles.visible = flagCloth.visible = !!flags;
+    const tNorm = t / 3.2;
+    for (let i = 0; i < N; i++) {
+      if (i === skipHero) continue;
+      const cx = cellXArr[i] * spread, cz = cellZArr[i] * spread;
+      const u = (tNorm + phase[i]) % 1;
+      const step = (u * STEPS) | 0;
+      const fr = (fail[i] ? lutFail : lutOk)[step];
+      pTmp[0] = cx + fr.l1.p[0]; pTmp[1] = fr.l1.p[1]; pTmp[2] = cz + fr.l1.p[2];
+      links.push(pTmp, fr.l1.r, fr.l1.s, steelA);
+      pTmp[0] = cx + fr.l2.p[0]; pTmp[1] = fr.l2.p[1]; pTmp[2] = cz + fr.l2.p[2];
+      links.push(pTmp, fr.l2.r, fr.l2.s, steelB);
+      pTmp[0] = cx + fr.c1.p[0]; pTmp[1] = fr.c1.p[1]; pTmp[2] = cz + fr.c1.p[2];
+      cables.push(pTmp, fr.c1.r, fr.c1.s, cabCol);
+      pTmp[0] = cx + fr.c2.p[0]; pTmp[1] = fr.c2.p[1]; pTmp[2] = cz + fr.c2.p[2];
+      cables.push(pTmp, fr.c2.r, fr.c2.s, cabCol);
+      pTmp[0] = cx + fr.j1[0]; pTmp[1] = fr.j1[1]; pTmp[2] = cz + fr.j1[2];
+      joints.push(pTmp, fr.rot, sJ1);
+      pTmp[0] = cx + fr.j2[0]; pTmp[1] = fr.j2[1]; pTmp[2] = cz + fr.j2[2];
+      joints.push(pTmp, fr.rot, sJ2);
+      pTmp[0] = cx + fr.hd[0]; pTmp[1] = fr.hd[1]; pTmp[2] = cz + fr.hd[2];
+      hands.push(pTmp, fr.rot, sJ2);
+      pTmp[0] = cx + fr.bp[0]; pTmp[1] = fr.bp[1]; pTmp[2] = cz + fr.bp[2];
+      bowls.push(pTmp, fr.brot, sB);
     }
   };
   g.set(0);

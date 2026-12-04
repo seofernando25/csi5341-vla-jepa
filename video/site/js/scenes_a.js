@@ -1,15 +1,15 @@
 // Beats 1-3. Each act builder returns {root, cam(u), tick(u, t), ...lighting}. u in [0,1] over the act, t in seconds.
 import { stage, task, LAYOUT, GB, kf, path, still } from './stage.js';
-import { tower, setThin, shippingBox, calloutCard, drawPath3D, receipt, receiptCanvas, moveCard, polaroid, label, box, cyl, rod, setRod, C, UP, textCanvas, sprite, FLOORS, floorH } from './props.js';
+import { tower, setThin, shippingBox, calloutCard, drawPath3D, posTerminal, receipt, receiptCanvas, moveCard, polaroid, label, box, cyl, rod, setRod, C, UP, textCanvas, sprite, FLOORS, floorH } from './props.js';
 import { pegboard, field, cvs } from './extras.js';
 import { cuttingMatTex, pegboardTex } from './workshop.js';
 import { Node } from './node.js';
 import { quat, smooth, seg, lerp, clamp } from './math.js';
 
-const BOXH = GB * 4;
+const BOXH = GB * 2;
 
 function a1() {
-  const s = stage('warm'), T = task(s.root), tw = tower(), bx = shippingBox({ h: BOXH, text: '4 GB' });
+  const s = stage('warm'), T = task(s.root), tw = tower(), bx = shippingBox({ h: BOXH, text: '< 2 GB', sub: 'EDGE DEVICE' });
   const cModel = calloutCard('VLA-JEPA', '', { accent: '#2d6a68', badge: '2.77B', w: 0.42, h: 0.072, cw: 460 });
   const cBench = calloutCard('95%', '', { accent: '#2d6a68', badge: '475 / 500', w: 0.36, h: 0.072, cw: 420 });
   const home = [LAYOUT.tower[0], 0, LAYOUT.tower[2]];
@@ -74,38 +74,39 @@ function a1() {
   s.shadowRadius = 2.2; return s;
 }
 
-function a2() { // Continuous Bobby Broccoli canvas: thermal receipt on left -> self-drawing line -> swoop right to backbone swap, pegboards, and NO RETRAINING rule
+function a2() { // Continuous canvas: sleek countertop POS terminal prints upward-arcing receipt -> glides right to tower + NO RETRAINING rule
   const s = stage('warm');
-  // Station 1 (left): thermal receipt printer
-  const prX = -1.28, prZ = 0.05;
-  const pr = new Node(); pr.pos = [prX, 0.008, prZ];
-  const rcTex = receiptCanvas('THE BILL', [['WEIGHTS', '5.6 GB'], ['PER 7-ACTION', '73 ms'], '-', ['CARD HAS', '4 GB'], ['OVER BY', '+1.6 GB']]);
-  const rcW = 0.16, rcH = (rcW * rcTex.height) / rcTex.width, N = 24;
-  pr.add(box(0.24, 0.26, 0.13, 'kraft_dark', 0, 0.13, 0), box(0.25, 0.012, 0.14, 'chip', 0, 0.266, 0), box(0.168, 0.012, 0.02, 'ink', 0, 0.25, 0.066), label('PRINT', 0.018, { font: 'stencil' }).at(0, 0.026, 0.066));
-  const paper = new Node(); paper.pos = [prX, 0.256, prZ + 0.069];
+  // Station 1 (left): sleek angled countertop POS terminal with upward-arcing thermal receipt
+  const prX = -1.16, prZ = 0.06;
+  const pr = posTerminal({ screenTitle: 'VLA-JEPA BILL', line1: '5.6 GB  VRAM', line2: '73 ms / STEP', badge: 'OVER < 2 GB LIMIT' });
+  pr.pos = [prX, 0.008, prZ];
+  pr.rot = quat.euler(0, 0.22, 0);
+
+  const rcTex = receiptCanvas('THE BILL', [['WEIGHTS', '5.6 GB'], ['PER 7-ACTION', '73 ms'], '-', ['EDGE TARGET', '< 2 GB'], ['OVER BY', '+3.6 GB']]);
+  const rcW = 0.132, rcH = (rcW * rcTex.height) / rcTex.width, N = 24;
+  const paper = new Node();
+  // Attached inside pr's top rear thermal paper slot
+  paper.pos = [0, 0.124, -0.092];
   const strips = Array.from({ length: N }, () => {
     const st = new Node(UP, [1, 1, 1, 1]); st.tex = rcTex; st.mode = 2; st.shadow = true;
     paper.add(st); return st;
   });
+  pr.add(paper);
 
-  // Self-drawing 3D connector from receipt station across the cutting mat to the arm/tower station
-  const link = drawPath3D([[-1.12, 0.014, 0.05], [-0.82, 0.014, 0.05], [-0.62, 0.014, -0.06]], { r: 0.0032, color: 'orange' });
+  // Self-drawing 3D connector from POS terminal across cutting mat to the tower station
+  const link = drawPath3D([[-0.98, 0.014, 0.06], [-0.56, 0.014, 0.04], [-0.14, 0.014, -0.08]], { r: 0.0032, color: 'orange' });
 
-  // Station 2 (right): robot arm, original vs smaller backbone, pegboards, and rule callout
-  const T = task(s.root), big = tower(), small = tower({ thin: 0.55 });
-  const p1 = pegboard(82, 'ORIGINAL', '82 / 100'), p2 = pegboard(31, 'SMALLER', '31 / 100');
-  const cRule = calloutCard('NO RETRAINING', 'PACK ORIGINAL WEIGHTS', { accent: '#2d6a68', w: 0.42, h: 0.080, cw: 500 });
-  big.pos = [0.25, 0.008, -0.10]; small.pos = [1.48, 0.008, 0.24];
-  p1.pos = [-0.30, 0, -0.95]; p2.pos = [0.06, 0, -0.95];
-  s.root.add(pr, paper, link, big, small, p1, p2, cRule);
+  // Station 2 (right): hero arm, original 5.6 GB tower, and NO RETRAINING constraint callout (matches Beat 3 u=0 at end)
+  const T = task(s.root), big = tower();
+  const cRule = calloutCard('NO RETRAINING', 'PACK SHIPPED WEIGHTS', { accent: '#2d6a68', w: 0.44, h: 0.080, cw: 520 });
+  big.pos = [0.20, 0.008, -0.10];
+  s.root.add(pr, link, big, cRule);
 
   s.cam = path([
-    [0.00, [prX + 0.24, 0.30, 0.92], [prX, 0.19, prZ + 0.03], 36],
-    [0.32, [prX + 0.08, 0.17, 0.68], [prX, 0.14, prZ + 0.05], 34],
-    [0.45, [-0.10, 0.40, 1.30], [-0.10, 0.10, 0.10], 36],
-    [0.64, [-0.04, 0.48, 1.36], [-0.04, 0.10, -0.18], 37],
-    [0.78, [-0.06, 0.54, 1.32], [-0.08, 0.08, -0.32], 37],
-    [0.90, [0.08, 0.38, 1.24], [0.10, 0.18, -0.06], 37],
+    [0.00, [prX + 0.18, 0.32, 0.66], [prX + 0.01, 0.14, prZ - 0.04], 35],
+    [0.44, [prX + 0.10, 0.28, 0.58], [prX + 0.00, 0.18, prZ - 0.06], 34],
+    [0.64, [0.02, 0.40, 1.32], [0.04, 0.18, -0.06], 37],
+    [0.88, [0.06, 0.37, 1.24], [0.06, 0.17, -0.04], 37],
     [1.00, [0.06, 0.36, 1.24], [0.06, 0.17, -0.04], 37],
   ]);
 
@@ -113,62 +114,43 @@ function a2() { // Continuous Bobby Broccoli canvas: thermal receipt on left -> 
     const ct = cam(u).target;
     s.shadowCenter = [ct[0], 0, ct[2]];
 
-    // 1. Receipt printer runs during u = 0.04..0.34, then stays printed on the left
-    const raw = seg(u, 0.04, 0.34);
+    // 1. Receipt feeds smoothly UP out of the top slot and curls gracefully backward (Square/Ingenico motion)
+    const raw = seg(u, 0.05, 0.46);
     const active = raw > 0 && raw < 1;
-    const step = active ? Math.sin(raw * Math.PI * 18) * 0.0035 * (1 - raw) : 0;
+    const step = active ? Math.sin(raw * Math.PI * 16) * 0.0022 * (1 - raw) : 0;
     const p = clamp(raw + step);
-    const chat = active ? Math.sin(t * 42) * 0.0007 : 0;
-    pr.pos[0] = prX + chat;
-    paper.pos = [prX + chat, 0.256, prZ + 0.069];
     const vis = p > 0.004;
     paper.visible = vis;
     if (vis) {
       const L = rcH * p, ds = L / N;
-      const flutterAmp = active ? 0.055 : 0.020;
+      const flutterAmp = active ? 0.035 : 0.012;
       let y = 0, z = 0;
       for (let i = 0; i < N; i++) {
+        // Segment 0 is at the slot; i increases upward along the emerging receipt
         const f = (i + 0.5) / N;
-        const sway = Math.sin(t * 3.6 - f * 2.8) * flutterAmp * f * f;
-        const th = 0.44 * Math.exp(-f * 4.5) + 0.24 * f * f * p + sway;
-        const dy = -ds * Math.cos(th), dz = ds * Math.sin(th);
+        const sway = Math.sin(t * 3.4 - f * 2.5) * flutterAmp * f * f;
+        // Emerge nearly straight up, then curl gracefully backward (-z) near the tip
+        const th = 0.08 + 1.15 * f * f * p + sway;
+        const dy = ds * Math.cos(th), dz = -ds * Math.sin(th);
         const st = strips[i];
         st.pos = [0, y + dy * 0.5, z + dz * 0.5];
         st.rot = quat.euler(-th, 0, 0);
-        st.scale = [rcW, ds * 1.05, 1];
-        const vTop = 1 - (i / N) * p, vBot = 1 - ((i + 1) / N) * p;
+        st.scale = [rcW, ds * 1.06, 1];
+        // Map bottom of printed portion near slot, top of receipt at tip
+        const vBot = 1 - p + (i / N) * p, vTop = 1 - p + ((i + 1) / N) * p;
         st.uv = [0, vBot, 1, vTop - vBot];
         y += dy; z += dz;
       }
     }
 
-    // 2. Self-drawing connector guides the camera swoop right
-    link.set(smooth(seg(u, 0.32, 0.46)));
+    // 2. Self-drawing connector guides camera swoop right to the hero bench
+    link.set(smooth(seg(u, 0.44, 0.62)));
 
-    // 3. Backbone swap (u = 0.45..0.58) -> pegboards (0.58..0.80) -> clear & reclaim original (0.78..0.94)
-    const sw = smooth(seg(u, 0.43, 0.60));
-    const smOut = smooth(seg(u, 0.76, 0.92));
-    const bgIn = smooth(seg(u, 0.80, 0.96));
-    if (u < 0.76) {
-      big.pos = [lerp(0.25, 1.42, sw), 0.008, lerp(-0.10, -0.34, Math.sin(sw * Math.PI * 0.5))];
-      small.pos = [lerp(1.42, 0.25, sw), 0.008, lerp(0.24, -0.10, sw)];
-    } else {
-      small.pos = [lerp(0.25, 1.46, smOut), 0.008, lerp(-0.10, 0.30, Math.sin(smOut * Math.PI * 0.5))];
-      big.pos = [lerp(1.42, 0.20, bgIn), 0.008, lerp(-0.34, -0.10, bgIn)];
-    }
-    small.visible = smOut < 0.99; big.visible = true;
-    T.set(clamp((u - 0.49) / 0.22), 'drop');
-
-    const pA = smooth(seg(u, 0.58, 0.65)) * (1 - smooth(seg(u, 0.78, 0.85)));
-    p1.visible = p2.visible = pA > 0.005;
-    p1.scale = [pA, pA, pA]; p2.scale = [pA, pA, pA];
-    p1.pos = [-0.30, 0, lerp(-0.95, -0.44, pA)];
-    p2.pos = [0.06, 0, lerp(-0.95, -0.44, pA)];
-    p1.set(seg(u, 0.62, 0.72)); p2.set(seg(u, 0.68, 0.78));
-
-    const rA = smooth(seg(u, 0.86, 0.92)) * (1 - smooth(seg(u, 0.95, 1.00)));
+    // 3. Arm sits poised; NO RETRAINING callout eases in and clears cleanly before Beat 3 match-cut
+    T.set(1.0);
+    const rA = smooth(seg(u, 0.64, 0.74)) * (1 - smooth(seg(u, 0.93, 0.99)));
     cRule.visible = rA > 0.01;
-    cRule.pos = [-0.46, 0.26, -0.02];
+    cRule.pos = [-0.48, 0.28, -0.02];
     cRule.scale = [rA, rA, 1];
   };
   s.shadowRadius = 2.4; return s;

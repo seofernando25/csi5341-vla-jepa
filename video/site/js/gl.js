@@ -10,7 +10,7 @@ out vec3 vW; out vec3 vN; out vec2 vUV; out vec4 vCol; out vec4 vL;
 void main(){
   mat4 M = mat4(iM0, iM1, iM2, iM3);
   vec4 w = M * vec4(aPos, 1.0);
-  vW = w.xyz; vN = normalize(transpose(inverse(mat3(M))) * aNrm);
+  vW = w.xyz; mat3 m3 = mat3(M); mat3 cof = mat3(cross(m3[1], m3[2]), cross(m3[2], m3[0]), cross(m3[0], m3[1])); vN = normalize(cof * aNrm);
   vUV = aUV * uUV.zw + uUV.xy; vCol = iCol; vL = uLVP * w;
   gl_Position = uVP * w;
 }`;
@@ -112,22 +112,30 @@ export class Renderer {
     return (g._gl = { vao, n: g.idx.length });
   }
 
-  texFrom(canvas, nomip = false) { // canvas -> texture; set canvas._dirty to re-upload
-    const gl = this.gl;
-    if (!canvas._tex) canvas._tex = gl.createTexture();
+  texFrom(canvas, nomip = false) { // canvas -> texture; set canvas._dirty to re-upload; canvas._dynamic skips mipmaps & uses texSubImage2D
+    const gl = this.gl, dyn = nomip || !!canvas._dynamic;
+    const first = !canvas._tex;
+    if (first) canvas._tex = gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D, canvas._tex);
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, canvas);
-    if (!nomip) gl.generateMipmap(gl.TEXTURE_2D);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, nomip ? gl.LINEAR : gl.LINEAR_MIPMAP_LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-    if (this.aniso) gl.texParameterf(gl.TEXTURE_2D, this.aniso.TEXTURE_MAX_ANISOTROPY_EXT, 8);
+    if (first || !dyn || canvas._tw !== canvas.width || canvas._th !== canvas.height) {
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, canvas);
+      canvas._tw = canvas.width; canvas._th = canvas.height;
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, dyn ? gl.LINEAR : gl.LINEAR_MIPMAP_LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      if (!dyn && this.aniso) gl.texParameterf(gl.TEXTURE_2D, this.aniso.TEXTURE_MAX_ANISOTROPY_EXT, 8);
+    } else {
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, canvas);
+    }
+    if (!dyn) gl.generateMipmap(gl.TEXTURE_2D);
     canvas._dirty = false;
     return canvas._tex;
   }
 
   resize() {
-    const dpr = Math.min(devicePixelRatio || 1, 2), w = Math.round(this.canvas.clientWidth * dpr), h = Math.round(this.canvas.clientHeight * dpr);
+    const dpr = Math.min(devicePixelRatio || 1, 1.75), w = Math.round(this.canvas.clientWidth * dpr), h = Math.round(this.canvas.clientHeight * dpr);
     if (this.canvas.width !== w || this.canvas.height !== h) { this.canvas.width = w; this.canvas.height = h; }
   }
 
@@ -168,9 +176,16 @@ export class Renderer {
   render(scene, cam) {
     const gl = this.gl; this.resize();
     scene.root.update(null);
-    const items = []; scene.root.collect(items);
-    const sceneItems = items.filter((n) => !n._ov), overlays = items.filter((n) => n._ov);
-    const solid = sceneItems.filter((n) => n.mode !== 2 && n.color[3] >= 1), sprites = sceneItems.filter((n) => !solid.includes(n));
+    const items = this._items || (this._items = []); items.length = 0;
+    scene.root.collect(items);
+    const solid = this._solid || (this._solid = []), sprites = this._spr || (this._spr = []), overlays = this._ov || (this._ov = []);
+    solid.length = sprites.length = overlays.length = 0;
+    for (let i = 0; i < items.length; i++) {
+      const n = items[i];
+      if (n._ov) overlays.push(n);
+      else if (n.mode !== 2 && n.color[3] >= 1) solid.push(n);
+      else sprites.push(n);
+    }
     const sun = v3.norm(scene.sun || [-0.4, 0.9, 0.5]), c0 = scene.shadowCenter || [0, 0, 0], r = scene.shadowRadius || 1.6;
     // Snap shadow frustum center to shadow-map texels so moving shadows never crawl/shimmer.
     const texel = (2 * r) / SHADOW, lv0 = m4.lookAt(v3.add(c0, v3.mul(sun, 6)), c0, [0, 0, -1]);
