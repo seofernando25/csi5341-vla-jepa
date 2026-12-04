@@ -26,17 +26,45 @@ float n2(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y); }
 void main(){
   vec4 c = vCol;
-  if (uMode >= 1) { vec4 t = texture(uTex, vUV); c = (uMode == 2) ? vec4(t.rgb * vCol.rgb, t.a * vCol.a) : vec4(t.rgb * vCol.rgb, vCol.a); }
+  if (uMode >= 1 && uMode <= 3) { vec4 t = texture(uTex, vUV); c = (uMode == 2) ? vec4(t.rgb * vCol.rgb, t.a * vCol.a) : vec4(t.rgb * vCol.rgb, vCol.a); }
   if (c.a < 0.02) discard;
   vec3 base = pow(c.rgb, vec3(2.2));
-  if (uMode != 3) {
+  if (uMode != 3 && uMode != 4 && uMat.x < 0.95) {
     float g = n2(vW.xz * 90.0 + vW.y * 70.0) * 0.5 + n2(vW.xy * 260.0) * 0.5;
     base *= 0.9 + 0.2 * g;
   }
   vec3 N = normalize(vN); if (!gl_FrontFacing) N = -N;
   vec3 lit;
   if (uMode == 3) lit = base * 1.15;
-  else {
+  else if (uMode == 4) {
+    vec3 V = normalize(uEye - vW), L = uSun, H = normalize(L + V);
+    float NL = max(dot(N, L), 0.0), NH = max(dot(N, H), 0.0), NV = max(dot(N, V), 0.001), VH = max(dot(V, H), 0.0);
+    float fres = pow(1.0 - NV, 4.0);
+    float edge = pow(1.0 - NV, 2.0);
+    if (!gl_FrontFacing) {
+      lit = base * (0.28 + 0.25 * uMat.z);
+      c.a *= 0.26;
+    } else {
+      float rough = clamp(uMat.x, 0.035, 0.35), a = rough * rough, a2 = a * a;
+      float dd = NH * NH * (a2 - 1.0) + 1.0, D = a2 / (3.14159 * dd * dd);
+      float k = (rough + 1.0) * (rough + 1.0) / 8.0, Vis = 0.25 / ((NL * (1.0 - k) + k) * (NV * (1.0 - k) + k) + 1e-4);
+      float F = 0.045 + 0.955 * pow(1.0 - VH, 5.0);
+      // Crisp curved studio softbox window reflection along the glossy gelatin dome & barrel
+      vec3 L2 = normalize(vec3(0.28, 0.88, 0.38)), H2 = normalize(L2 + V);
+      float NH2 = max(dot(N, H2), 0.0);
+      float strip = smoothstep(0.986, 0.9985, NH2) * 1.15 + pow(NH2, 84.0) * 0.24;
+      // Second subtle cool rim reflection on the opposite side
+      vec3 L3 = normalize(vec3(-0.65, 0.55, -0.52)), H3 = normalize(L3 + V);
+      float rimSpec = pow(max(dot(N, H3), 0.0), 32.0) * 0.42;
+      float alpha = clamp(mix(c.a * 0.38, 0.96, edge), 0.16, 0.96);
+      // Beer-Lambert optical depth: jewel-clear center, deep rich dark-saturated gelatin rim
+      vec3 body = mix(base * 1.15, base * 0.14, edge * 0.88);
+      vec3 spec = min(vec3(3.8), uSunCol * NL * D * Vis * F * 1.6 + vec3(1.0, 0.99, 0.97) * strip + uSky * rimSpec);
+      vec3 rim = mix(base * 0.6, vec3(0.95, 0.98, 1.0), 0.55) * fres * 0.65;
+      lit = body * (0.35 + 0.70 * NL + uMat.z * (0.55 + 0.45 * (1.0 - edge))) + (spec + rim) / max(alpha, 0.26);
+      c.a = alpha;
+    }
+  } else {
     vec3 p = vL.xyz / vL.w * 0.5 + 0.5; float sh = 1.0;
     if (p.x > 0.0 && p.x < 1.0 && p.y > 0.0 && p.y < 1.0 && p.z < 1.0) {
       sh = 0.0; vec2 e = vec2(1.0 / 2048.0);
@@ -55,12 +83,26 @@ void main(){
     vec3 R = reflect(-V, N); vec3 env = mix(uGround, uSky * 1.4, clamp(R.y * 0.5 + 0.5, 0.0, 1.0));
     vec3 Fe = F0 + (max(vec3(1.0 - rough), F0) - F0) * pow(1.0 - NV, 5.0);
     lit = diff * (amb + uSunCol * NL * sh * 0.95) + uSunCol * sh * NL * D * Vis * F * 0.8 + env * Fe * (1.0 - rough * 0.8) * (0.35 + 0.65 * metal);
+    if (uMode == 1 && rough >= 0.95) {
+      float fuzz = pow(1.0 - NV, 2.3) * (0.45 + 0.55 * NL * sh);
+      lit += base * vec3(0.62, 0.80, 0.66) * fuzz * 0.52;
+    }
     lit += base * uMat.z;
   }
   float fog = clamp((length(vW - uEye) - 4.0) * uFog, 0.0, 0.85);
   lit = mix(lit, pow(uBg, vec3(2.2)), fog);
   o = uHDR > 0.5 ? vec4(lit, c.a) : vec4(pow(lit, vec3(1.0 / 2.2)), c.a);
 }`;
+
+const SH_VS = `#version 300 es
+layout(location=0) in vec3 aPos;
+layout(location=3) in vec4 iM0; layout(location=4) in vec4 iM1; layout(location=5) in vec4 iM2; layout(location=6) in vec4 iM3;
+uniform mat4 uVP;
+void main(){ gl_Position = uVP * (mat4(iM0, iM1, iM2, iM3) * vec4(aPos, 1.0)); }`;
+
+const SH_FS = `#version 300 es
+precision mediump float;
+void main(){}`;
 
 const SHADOW = 2048;
 
@@ -70,9 +112,16 @@ export class Renderer {
     if (!gl) throw new Error('WebGL2 is not available');
     this.canvas = canvas;
     this.prog = this.program(VS, FS);
+    this.shProg = this.program(SH_VS, SH_FS);
+    this.shVP = gl.getUniformLocation(this.shProg, 'uVP');
     this.u = {};
     for (const n of ['uVP', 'uLVP', 'uUV', 'uTex', 'uSh', 'uMode', 'uMat', 'uHDR', 'uSun', 'uSunCol', 'uSky', 'uGround', 'uEye', 'uBg', 'uFog']) this.u[n] = gl.getUniformLocation(this.prog, n);
+    gl.useProgram(this.prog);
+    gl.uniform1i(this.u.uTex, 0); gl.uniform1i(this.u.uSh, 1);
     this.ibuf = gl.createBuffer();
+    this._ibufCap = 64;
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.ibuf);
+    gl.bufferData(gl.ARRAY_BUFFER, this._ibufCap * 80, gl.DYNAMIC_DRAW);
     this.tmp = new Float32Array(20);
     this.white = this.texFrom(Object.assign(document.createElement('canvas'), { width: 1, height: 1 }), true);
     this.shTex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, this.shTex);
@@ -168,8 +217,24 @@ export class Renderer {
       gl.uniform1i(this.u.uMode, node.mode); gl.uniform3fv(this.u.uMat, node.mat); gl.uniform4fv(this.u.uUV, node.uv);
     }
     gl.bindVertexArray(g.vao);
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.ibuf); gl.bufferData(gl.ARRAY_BUFFER, data.subarray(0, count * 20), gl.DYNAMIC_DRAW);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.ibuf);
+    if (count > this._ibufCap) {
+      this._ibufCap = Math.max(count, this._ibufCap * 2);
+      gl.bufferData(gl.ARRAY_BUFFER, this._ibufCap * 80, gl.DYNAMIC_DRAW);
+    }
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, data.subarray(0, count * 20));
     gl.drawElementsInstanced(gl.TRIANGLES, g.n, gl.UNSIGNED_INT, 0, count);
+  }
+
+  // Pre-upload every mesh VAO and static canvas texture once at startup to eliminate mid-talk beat-transition hitches.
+  warmup(scene) {
+    const walk = (n) => {
+      if (n.mesh) this.upload(n.mesh);
+      if (n.tex && !n.tex._tex) this.texFrom(n.tex);
+      for (let i = 0; i < n.kids.length; i++) walk(n.kids[i]);
+    };
+    walk(scene.root);
+    this.gl.finish();
   }
 
   // scene: {root, sun:[x,y,z], sunCol, sky, ground, bg, fog, shadowCenter, shadowRadius}; cam: {eye, target, fov}
@@ -183,7 +248,7 @@ export class Renderer {
     for (let i = 0; i < items.length; i++) {
       const n = items[i];
       if (n._ov) overlays.push(n);
-      else if (n.mode !== 2 && n.color[3] >= 1) solid.push(n);
+      else if (n.mode !== 2 && n.mode !== 4 && n.color[3] >= 1) solid.push(n);
       else sprites.push(n);
     }
     const sun = v3.norm(scene.sun || [-0.4, 0.9, 0.5]), c0 = scene.shadowCenter || [0, 0, 0], r = scene.shadowRadius || 1.6;
@@ -193,12 +258,13 @@ export class Renderer {
     const ox = Math.round(sx / texel) * texel - sx, oy = Math.round(sy / texel) * texel - sy;
     const c = [c0[0] + lv0[0] * ox + lv0[1] * oy, c0[1] + lv0[4] * ox + lv0[5] * oy, c0[2] + lv0[8] * ox + lv0[9] * oy];
     const lvp = m4.mul(m4.ortho(r, r, -12, 12), m4.lookAt(v3.add(c, v3.mul(sun, 6)), c, [0, 0, -1]));
-    gl.useProgram(this.prog);
+    gl.useProgram(this.shProg);
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.shFb);
     gl.viewport(0, 0, SHADOW, SHADOW); gl.clear(gl.DEPTH_BUFFER_BIT);
     gl.colorMask(false, false, false, false); gl.enable(gl.DEPTH_TEST); gl.enable(gl.CULL_FACE); gl.cullFace(gl.FRONT);
-    gl.uniformMatrix4fv(this.u.uVP, false, lvp); gl.uniformMatrix4fv(this.u.uLVP, false, lvp);
+    gl.uniformMatrix4fv(this.shVP, false, lvp);
     for (const n of solid) if (n.shadow) this.draw(n, true);
+    gl.useProgram(this.prog);
     gl.colorMask(true, true, true, true); if (this.post) { this.post.ensure(this.canvas.width, this.canvas.height); this.post.begin(); } else gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.uniform1f(this.u.uHDR, this.post ? 1 : 0);
     gl.viewport(0, 0, this.canvas.width, this.canvas.height);
@@ -219,12 +285,23 @@ export class Renderer {
     gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, this.shTex);
     for (const n of solid) this.draw(n, false);
     gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false);
-    const d = (n) => v3.len(v3.sub([n.world[12], n.world[13], n.world[14]], cam.eye));
-    sprites.sort((a, b) => d(b) - d(a));
-    for (const n of sprites) this.draw(n, false);
+    const [ex, ey, ez] = cam.eye;
+    const d2 = (n) => { const dx = n.world[12] - ex, dy = n.world[13] - ey, dz = n.world[14] - ez; return dx * dx + dy * dy + dz * dz; };
+    sprites.sort((a, b) => d2(b) - d2(a));
+    for (const n of sprites) {
+      if (n.mode === 4) {
+        gl.enable(gl.CULL_FACE);
+        gl.cullFace(gl.FRONT); this.draw(n, false);
+        gl.cullFace(gl.BACK); this.draw(n, false);
+        gl.disable(gl.CULL_FACE);
+      } else this.draw(n, false);
+    }
     gl.depthMask(true); gl.disable(gl.BLEND);
     if (this.post) {
-      const fx = scene.fx || {}, focus = cam.focus ?? v3.len(v3.sub(cam.target, cam.eye));
+      const fx = scene.fx || {};
+      const fwd = v3.norm(v3.sub(cam.target, cam.eye));
+      const fp = cam.focusPoint || scene.focusPoint;
+      const focus = cam.focus ?? (fp ? Math.max(near + 0.05, v3.dot(v3.sub(fp, cam.eye), fwd)) : v3.len(v3.sub(cam.target, cam.eye)));
       this.post.finish({ focus, aperture: (cam.dof ?? fx.dof ?? 4.5) * this.canvas.height / 1080, grain: (this.still ? 0 : Math.floor(performance.now() / 83) % 12) * 7.1, vignette: fx.vignette ?? 0.82, near, far });
     }
     // Dedicated post-FX overlay pass: clears depth so callout cards/leaders never clip into the bench or blur in DOF.

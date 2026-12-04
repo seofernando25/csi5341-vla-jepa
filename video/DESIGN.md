@@ -17,23 +17,41 @@ Visual direction, rendering invariants, and spatial zone map for **"Packing a Ro
 
 | Invariant | Rule / Implementation | Failure Prevented |
 |---|---|---|
-| Zero pop-in / pop-out | Toggle `.visible` ONLY when behind raised `studio_wall` scrim (`z < -0.84`) or strictly outside the 16:9 frustum; enforced by `audit_scene.py` `[POP-IN]`/`[POP-OUT]` | Eliminates background tables or props snapping into view (e.g., Beat 3 `warehouse` uses `cellX = 2.50, cellZ = 1.82` so zero non-hero tables appear in the close-up frustum). |
-| Zero 3D intersections | Every distinct prop tagged with `_atomic`; enforced across all 10 beats by `audit_scene.py` `[FLOOR-CLIP]` and `[PROP-CLIP]` | Prevents discarded blocks (World Model), connectors, pedestals, or tilted floors from clipping into neighboring props. |
-| Continuous IK kinematics | `stage.js` `task()` uses analytical 2-link IK (`armPose`), starts/ends at `park`, and loops via integer round-trips (`mode = 'loop'`) | Eliminates arm and bowl snaps at beat boundaries (`0:53`) and loop wraps. |
-| Distance-adaptive depth | `gl.js` scales `near = clamp(camDist * 0.025, 0.03, 0.6)` and passes `near`/`far` into `post.finish()`; cutting mat tops sit at `y = 0.056` | Eliminates z-fighting across the 500-table warehouse crane-out. |
-| 60+ FPS performance | `cv._dynamic = true` (`texSubImage2D`, no mipmaps), per-screen dirty keys, `studio_wall` horizontal bay culling, 128-step kinematic LUT in `field()`, cached post-FX uniform locations, analytic cofactor normals, DPR cap `1.75` | Keeps all 10 beats at `83 - 880 FPS` (`1.1 - 12.1 ms/frame`) on `1440x900` Retina. |
+| Zero pop-in / pop-out | Toggle `.visible` ONLY behind raised `studio_wall` (`z < -0.84`) or strictly outside the 16:9 frustum; Q&A-only props near Beat 10 must sit outside the `g=10 -> q=0` handover frustum (`x > x10 + 0.56` at `z ~ 0.28`). Enforced by `audit_scene.py` `[POP-IN]`/`[POP-OUT]`. | Eliminates background tables or Easter eggs snapping into view. |
+| Zero 3D intersections & z-fighting | Every distinct prop tagged with `_atomic`; adjacent pads/desks must leave `>= 4 cm` horizontal clearance; sub-decks stay `>= 6 mm` below `Y0 = 0.056`. Enforced across all 10 beats + 40 Q&A steps by `audit_scene.py` `[FLOOR-CLIP]`, `[PROP-CLIP]`, and `[Z-FIGHT]`. | Prevents desk/mat coplanar z-fighting (e.g., Beat 8 obsidian desk vs Beat 7R/8R mats) and prop clipping. |
+| Zero UV smear on thin slabs | Textured flat surfaces (`stationPad` baize felt, monitor screens) use flat `planeGeom()` facing `+Y`/`+Z`; never wrap a 2D texture onto a thin 6-face `box` (enforced by `[UV-SMEAR]`). | Eliminates stretched lines on mat/rail bevels. |
+| Depth-writing & `focusPoint` DOF | Readable 3D props (receipts, screens) MUST use `mode = 1` (opaque depth-writing), NEVER `mode = 2` (`depthMask(false)` causes DOF to sample the wall behind them). Set `{ focusPoint: [x,y,z] }` on camera keyframes (`stage.js` `path()`); `post.js` keeps `±max(0.08, focus*0.14)` tack-sharp. | Eliminates blurred receipts and focus-plane drift. |
+| Sightline-aware culling | Cull `wallBays` and zones against BOTH `cam.eye[0]` and `cam.target[0]` (`minX - 7.5 .. maxX + 9.5`) in `qaTick`. | Eliminates abrupt studio-wall cutoffs into void on return glides. |
+| Continuous IK & physical grip | `stage.js` `task()` uses analytical 2-link IK (`armPose`), continuous jaw squeeze/release (`gripAmt` `0..1`, `0.072 -> 0.056 m` flush against the `0.053 m` bowl rim), carry inertia tilt, and contact-shadow fade on lift. | Eliminates arm snaps and floating-bowl air gaps. |
+| 60+ FPS performance | `cv._dynamic = true` (`texSubImage2D`), per-screen dirty keys, `studio_wall` bay culling, 128-step LUT in `field()`, cached post-FX uniforms, DPR cap `1.75`. | Keeps all 10 beats at `83 - 880 FPS` on Retina. |
 
-## 3. Spatial Zone Map (`video/site/js/world.js`)
+## 3. Spatial Footprint & World Map (`video/site/js/world.js`)
 
-| Beat | Global `g` | World Zone | Visual Staging |
-|---|---|---|---|
-| **1. Cold open** | `0..1` | Zone A (`x = 0`) | Hero arm places bowl and parks; `VLA-JEPA 2.77B` / `95%` callouts; cohesive stack slam into `< 2 GB EDGE DEVICE` box with double flap bonk. |
-| **2. The bill** | `1..2` | Zone B (`x = -1.35`) -> Zone A | Sleek countertop `posTerminal()` prints upward-arcing receipt (`5.6 GB`, `73 ms`, `< 2 GB`); camera glides right to hero tower + `NO RETRAINING`. |
-| **3. Task & stakes** | `2..3` | Zone A -> 500-table warehouse -> Zone A | Real-photo Polaroid (`real-rollout.jpg`) + instruction ticket + 7 move cards + `STEP / 280` counter; `studio_wall` drops into floor to reveal 500 full-scale workstations (`25 MISSES`); dives back to hero tower. |
-| **4. Anatomy** | `3..4` | Zone A (`x = 0`) | Same hero tower expands into 5 labeled parts; `WORLD MODEL` slides back-left (`-0.20, -0.34`, clear of plate); cutaway `< 2 GB` rim comparison (`STILL OVER`). |
-| **5. The cliff** | `4..5` | Zone A + Zone C (`x = 1.04`) | Same upright 4-floor hero tower compresses on left while live 3B1B coordinate plot draws `95 -> 81 -> 81 -> 80 -> 20/100` on right. |
-| **6. Visual collapse** | `5..6` | Zone D (`x = 3.10`) | Cool-lit top-down split-channel board (`TEXT 1.00` intact vs real-photo `CAMERA 0.18` 2-bit pixelation), then swoop down to blind arm closing on air. |
-| **7. Other cost** | `6..7` | Zone E (`x = 5.40..7.60`) | Top-down GPU profiler (`EAGER UNPACK 2x SLOWER` -> `CUDA GRAPH 1/4 TIME`), then swoop right as `1.5 GB` tower drops inside `< 2 GB` box. |
-| **8. The search** | `7..8` | Zone F (`x = 9.80..11.85`) | Fourth-wall obsidian dark-mode 3-screen coding-agent command array (diffs, DAG, 8 workers, 500-seed matrix) -> gold bus to physical `~1 GB (-80%)` stack. |
-| **9. The cheat** | `8..9` | Zone G (`x = 13.60..16.30`) | Hanoi VRAM heist into `CPU RAM` -> `PROPOSAL.MD` sweep highlight -> dual scales (`BEFORE 0.00 GB` vs `AT PEAK CAUGHT`). |
-| **10. Close** | `9..10` | Zone H (`x = 18.20`) | Packed box seals and tapes (`1.5 GB / ~1 GB`, `FITS < 2 GB`) while hero arm completes bowl and parks. |
+**Read this map before opening `world.js`** — jump directly to the relevant zone instead of scanning the full file.
+- **Global constants**: bench felt surface `Y0 = 0.056`; `studio_wall` plane `z = -0.84` (13 bays, `i = -2..10`, step `2.40 m`); `stationPad(x, z, w, d)` adds `+0.030 m` satin-walnut cushion rails on all 4 sides (`rh = Y0 + 0.004`, brass corner inlays).
+- **Spatial placement rules**:
+  - *On a bench*: rest prop bottom at exact `y = Y0` (`0.056`) and keep `>= 0.06 m` inside the pad's `w/2`, `d/2` inner felt bounds (clear of walnut rails).
+  - *In front / beside / behind*: camera looks from `+Z` toward `-Z`; `+Z` = toward camera ("in front"), `-Z` = toward studio wall ("behind", max `z = -0.78` clear of wall), `-X` = left, `+X` = right.
+
+| Zone | Beats (`g`) | Center `(x, z)` | Outer X Span (incl. rails) | Outer Z Span | Key Props & Anchors |
+|---|---|---|---|---|---|
+| **Zone B** | Beat 2 (`1..2`), Q&A `q~0.86` | `prX = -1.35, prZ = 0.06` | `-1.83 .. -0.87` | `-0.395 .. +0.515` | Square-style `posTerminal` (`pr2`), upward `strips2` receipt (`mode=1`), Matrix Red/Blue capsules (`pills` at `[prX+0.18, Y0, prZ+0.22]`). |
+| **Zone A** | Beats 1, 3, 4, 5-L | `x = 0.02, z = 0.08` | `-0.76 .. +0.80` | `-0.45 .. +0.61` | Hero `task()` (`arm`, `bowl`, `plate`), `tw_hero`, `bx1`/`bx4`, Beat 3 Polaroid/ticket/cards/counter, 500-table `warehouse`. |
+| **Zone C** | Beat 5-R (`4..5`) | `x = 1.04, z = -0.14` | — (monitor stand) | — | Live 3B1B precision-cliff plot (`board5`, `drawPlot5`). |
+| **Zone D** | Beat 6 (`5..6`), Q&A `q~0.66` | `x6 = 3.10, z = 0.00` | `+2.17 .. +4.03` | `-0.655 .. +0.655` | Flat split-channel `TEXT`/`CAMERA` board, blind arm `T6`, Origami Unicorn (`uni` at `[x6+0.34, Y0, 0.42]`). |
+| **Zone E-L** | Beat 7-L (`6..7`), Q&A `q~0.54` | `x7L = 5.40, z = 0.00` | `+4.445 .. +6.355` | `-0.705 .. +0.705` | Flat GPU timeline `prof7` (`1.42 x 0.72`), 2001 TMA-1 Monolith pit (`monolith` at `[x7L-0.52, Y0, -0.50]`). |
+| **Zone E-R** | Beat 7-R (`6..7`) | `x7R = 7.60, z = 0.00` | `+6.57 .. +8.63` | `-0.73 .. +0.73` | Packed `1.5 GB` arm/box/tower (`T7`, `bx7`, `tw7`). |
+| **Zone F-L** | Beat 8-L (`7..8`), Q&A `q~0.34..0.48` | `x8M = 9.80, z = -0.25` | `+8.73 .. +10.87` | `-0.94 .. +0.44` | Grounded obsidian desk (`2.14 x Y0 x 1.38`, `10 cm` clear of 7-R, `4.5 cm` clear of 8-R), 3-screen array (`scr8C/L/R`), Matrix rain (`drawMatrixRain`). |
+| **Zone F-R** | Beat 8-R (`7..8`) | `x8R - 0.08 = 11.77, z = -0.10` | `+10.915 .. +12.625` | `-0.83 .. +0.63` | Final `~1 GB` cutaway box & thinned tower (`tw8`). |
+| **Zone G** | Beat 9 (`8..9`), Q&A `q~0.18..0.29` | `x9O = 14.90, z = 0.00` | `+13.22 .. +16.58` | `-0.73 .. +0.73` | Hanoi VRAM heist (`ag9`, `cpu9`, `sc9`), `doc9` (`PROPOSAL.MD`), HAL 9000 eye (`hal` on wall rail `[x9O-0.14, Y0+0.34, -0.81]`). |
+| **Zone H** | Beat 10 (`9..10`), Q&A `q~0.00..0.12` | `x10 = 18.20, z = 0.08` | `+17.27 .. +19.13` | `-0.525 .. +0.685` | Sealed `< 2 GB` box (`bx10X = x10+0.32`), hero arm `T10`, Portal Companion Cube (`compCube` at `[x10+0.62, Y0+0.038, 0.28]`, off-screen at `q=0`). |
+
+## 4. Shader Modes & Procedural Primitives Quick Reference
+
+- **`gl.js` material modes (`node.mode`, `node.mat = [rough, metal, emissive]`)**:
+  - `0`: solid PBR (`uMat.x >= 0.95` skips coarse shader noise).
+  - `1`: textured opaque PBR (`uMat.x >= 0.95` adds soft pool-table baize/velvet grazing sheen).
+  - `2`: alpha-blended sprite/decal (`depthMask(false)` — use ONLY for contact shadows, caustics, and `overlay` cards).
+  - `3`: unlit.
+  - `4`: translucent dielectric gelatin/glass (2-pass back-then-front culling, Beer-Lambert edge depth, dual studio specular).
+- **`geom.js` primitives**: `boxGeom`, `cylGeom`, `sheetGeom`, `planeGeom`, `latheGeom`, `wedgeGeom`, `capsuleShellGeom`, `capsuleSeamBandGeom`, `capsuleBeadsGeom`.

@@ -29,15 +29,95 @@ function plywood(w, h, seed) {
 }
 
 function cuttingMat(w, h) {
-  const c = cv(w, h), g = c.getContext('2d'), px = w / 3.6;
-  g.fillStyle = '#2b4a3d'; g.fillRect(0, 0, w, h);
-  for (let i = 0; i <= 36; i++) { g.strokeStyle = i % 5 === 0 ? 'rgba(235,240,225,.55)' : 'rgba(235,240,225,.2)'; g.lineWidth = i % 5 === 0 ? 2 : 1; g.beginPath(); g.moveTo(i * px * 0.1, 0); g.lineTo(i * px * 0.1, h); g.stroke(); }
-  for (let j = 0; j <= 19; j++) { g.strokeStyle = j % 5 === 0 ? 'rgba(235,240,225,.55)' : 'rgba(235,240,225,.2)'; g.lineWidth = j % 5 === 0 ? 2 : 1; g.beginPath(); g.moveTo(0, j * px * 0.1); g.lineTo(w, j * px * 0.1); g.stroke(); }
-  g.fillStyle = 'rgba(235,240,225,.7)'; g.font = `${px * 0.04}px "DIN Condensed",Arial Narrow,sans-serif`;
-  for (let i = 0; i < 36; i += 5) g.fillText(String(i * 10), i * px * 0.1 + 4, 14);
-  g.strokeStyle = 'rgba(240,240,230,.5)'; g.lineWidth = 3; g.beginPath(); g.arc(w / 2, h / 2, px * 0.5, 0, 6.28); g.stroke();
-  const r = rng(7); for (let i = 0; i < 260; i++) { g.strokeStyle = `rgba(10,20,15,${0.2 + r() * 0.3})`; g.lineWidth = 1; const x = r() * w, y = r() * h, a = r() * 6.28; g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(a) * 30, y + Math.sin(a) * 30); g.stroke(); }
-  g.fillStyle = 'rgba(0,0,0,.18)'; g.fillRect(0, 0, w, 3);
+  const c = cv(w, h), g = c.getContext('2d'), r = rng(19);
+  // Rich tournament-green wool baize felt base with soft radial warmth & rail-edge shading
+  const rad = g.createRadialGradient(w * 0.5, h * 0.48, w * 0.06, w * 0.5, h * 0.5, w * 0.64);
+  rad.addColorStop(0.0, '#246646');
+  rad.addColorStop(0.62, '#1d563b');
+  rad.addColorStop(1.0, '#143d2a');
+  g.fillStyle = rad; g.fillRect(0, 0, w, h);
+
+  // Subtle large-scale organic wool-nap mottling (brushed baize directional light variation)
+  for (let i = 0; i < 65; i++) {
+    const x = r() * w, y = r() * h, radM = 40 + r() * 140;
+    const gr = g.createRadialGradient(x, y, 0, x, y, radM);
+    const bright = r() > 0.48;
+    gr.addColorStop(0, bright ? 'rgba(90,175,128,0.045)' : 'rgba(6,24,15,0.055)');
+    gr.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = gr; g.beginPath(); g.ellipse(x, y, radM * 1.4, radM * 0.75, (r() - 0.5) * 0.6, 0, Math.PI * 2); g.fill();
+  }
+
+  // Real pixel-level multi-scale wool felt micro-fiber grain (non-repeating plush baize texture)
+  const img = g.getImageData(0, 0, w, h), d = img.data;
+  let sd = 1337;
+  const fast = () => { sd = (sd * 1664525 + 1013904223) >>> 0; return (sd >>> 24) / 255; };
+  for (let y = 0; y < h; y++) {
+    const weaveY = ((y & 1) ? 2 : -2) + Math.sin(y * 0.42) * 1.5;
+    for (let x = 0; x < w; x++) {
+      const idx = (y * w + x) * 4;
+      const n1 = (fast() - 0.5) * 20;
+      const n2 = (fast() - 0.5) * 10;
+      const weaveX = ((x & 1) ? 1.5 : -1.5);
+      const delta = n1 + n2 * 0.5 + (weaveX + weaveY) * 0.55;
+      d[idx] = Math.max(0, Math.min(255, d[idx] + delta * 0.72));
+      d[idx + 1] = Math.max(0, Math.min(255, d[idx + 1] + delta * 1.05));
+      d[idx + 2] = Math.max(0, Math.min(255, d[idx + 2] + delta * 0.80));
+    }
+  }
+  g.putImageData(img, 0, 0);
+
+  // Soft tiny fuzzy wool nap fibers scattered organically (no harsh straight scratches)
+  for (let i = 0; i < 1800; i++) {
+    const x = r() * w, y = r() * h, a = (r() - 0.5) * 0.9, l = 2.5 + r() * 5.5;
+    g.strokeStyle = r() > 0.45 ? `rgba(145,215,175,${0.04 + r() * 0.06})` : `rgba(8,28,18,${0.05 + r() * 0.07})`;
+    g.lineWidth = 0.8 + r() * 0.8;
+    g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l); g.stroke();
+  }
+
+  // Refined inset studio bench markings (delicate chalk-ivory grid & center calibration ring)
+  const padX = w * 0.032, padY = h * 0.052, iw = w - padX * 2, ih = h - padY * 2;
+  const cols = 16, rows = 9;
+  for (let i = 0; i <= cols; i++) {
+    const x = padX + (i / cols) * iw, maj = i % 4 === 0;
+    g.strokeStyle = maj ? 'rgba(235,244,232,0.24)' : 'rgba(235,244,232,0.09)';
+    g.lineWidth = maj ? 1.6 : 1;
+    g.beginPath(); g.moveTo(x, padY); g.lineTo(x, h - padY); g.stroke();
+  }
+  for (let j = 0; j <= rows; j++) {
+    const y = padY + (j / rows) * ih, maj = j % 3 === 0;
+    g.strokeStyle = maj ? 'rgba(235,244,232,0.24)' : 'rgba(235,244,232,0.09)';
+    g.lineWidth = maj ? 1.6 : 1;
+    g.beginPath(); g.moveTo(padX, y); g.lineTo(w - padX, y); g.stroke();
+  }
+  g.strokeStyle = 'rgba(238,246,236,0.28)'; g.lineWidth = 2.2;
+  g.beginPath(); g.arc(w * 0.5, h * 0.5, Math.min(iw, ih) * 0.28, 0, Math.PI * 2); g.stroke();
+  // Soft inner cushion shadow around all 4 edges where the felt meets the walnut rail
+  const edgeW = Math.round(w * 0.022);
+  for (const [x0, y0, x1, y1, rx, ry, rw, rh] of [
+    [0, 0, 0, edgeW, 0, 0, w, edgeW],
+    [0, h, 0, h - edgeW, 0, h - edgeW, w, edgeW],
+    [0, 0, edgeW, 0, 0, 0, edgeW, h],
+    [w, 0, w - edgeW, 0, w - edgeW, 0, edgeW, h],
+  ]) {
+    const eg = g.createLinearGradient(x0, y0, x1, y1);
+    eg.addColorStop(0, 'rgba(4,16,10,0.58)'); eg.addColorStop(1, 'rgba(4,16,10,0)');
+    g.fillStyle = eg; g.fillRect(rx, ry, rw, rh);
+  }
+  return c;
+}
+
+function walnutWood(w = 512, h = 256) {
+  const c = cv(w, h), g = c.getContext('2d'), r = rng(42);
+  g.fillStyle = '#5a3a23'; g.fillRect(0, 0, w, h);
+  for (let i = 0; i < 420; i++) {
+    const y = r() * h, x = r() * w, l = 70 + r() * 260, a = 0.05 + r() * 0.12;
+    g.strokeStyle = r() > 0.45 ? `rgba(38,21,10,${a})` : `rgba(128,86,52,${a * 0.85})`;
+    g.lineWidth = 1 + r() * 2.2;
+    g.beginPath();
+    g.moveTo(x, y);
+    g.bezierCurveTo(x + l * 0.33, y + (r() - 0.5) * 5, x + l * 0.66, y + (r() - 0.5) * 5, x + l, y + (r() - 0.5) * 3);
+    g.stroke();
+  }
   return c;
 }
 
@@ -98,4 +178,4 @@ export function workshop({ w = 7, d = 4, wall = true, mat: showMat = true, props
   return g;
 }
 
-export { cuttingMat as cuttingMatTex, pegboard as pegboardTex };
+export { cuttingMat as cuttingMatTex, pegboard as pegboardTex, walnutWood as walnutWoodTex };

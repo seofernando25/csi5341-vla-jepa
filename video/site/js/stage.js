@@ -34,10 +34,19 @@ function kfSmooth(keys, u) {
   if (typeof keys[0][1] === 'number') return spline1(ts, keys.map((k) => k[1]), u);
   return keys[0][1].map((_, j) => spline1(ts, keys.map((k) => k[1][j]), u));
 }
-// Camera path from [[t, eye, target, fov], ...].
+// Camera path from [[t, eye, target, fov, opt?], ...]; opt may specify { focusPoint, focus, dof }.
 export const path = (keys) => {
   const e = keys.map((k) => [k[0], k[1]]), tg = keys.map((k) => [k[0], k[2]]), f = keys.map((k) => [k[0], k[3] ?? 38]);
-  return (u) => ({ eye: kfSmooth(e, u), target: kfSmooth(tg, u), fov: kfSmooth(f, u) });
+  const hasFp = keys.some((k) => k[4]?.focusPoint);
+  const fp = hasFp ? keys.map((k) => [k[0], k[4]?.focusPoint || k[2]]) : null;
+  const hasDof = keys.some((k) => k[4]?.dof !== undefined);
+  const df = hasDof ? keys.map((k) => [k[0], k[4]?.dof ?? 4.5]) : null;
+  return (u) => {
+    const out = { eye: kfSmooth(e, u), target: kfSmooth(tg, u), fov: kfSmooth(f, u) };
+    if (fp) out.focusPoint = kfSmooth(fp, u);
+    if (df) out.dof = kfSmooth(df, u);
+    return out;
+  };
 };
 export const still = (eye, target, fov = 38) => () => ({ eye, target, fov });
 
@@ -66,30 +75,43 @@ export function task(root, { at = [0, 0, 0] } = {}) {
 
   // Single pick-and-place half-cycle from `src` to `dst` (starts and ends smoothly at `park` via 2-link IK)
   const moveBowl = (v, src, dst, srcY, dstY, dropMode = false) => {
-    const pick = [src[0], 0.05, src[2]], pickUp = [src[0], 0.14, src[2]];
-    const tgt = [dst[0], 0.058, dst[2] + (dropMode ? 0.2 : 0)], placeUp = [tgt[0], 0.15, tgt[2]];
+    const pick = [src[0], srcY + 0.014, src[2]], pickUp = [src[0], 0.145, src[2]];
+    const tgt = [dst[0], dstY + 0.014, dst[2] + (dropMode ? 0.2 : 0)], placeUp = [tgt[0], 0.155, tgt[2]];
     const grip = kf([
       [0.00, park],
       [0.16, pickUp],
-      [0.28, pick],
-      [0.36, pick],
+      [0.27, pick],
+      [0.35, pick],
       [0.48, pickUp],
       [0.66, placeUp],
-      [0.78, tgt],
-      [0.84, tgt],
+      [0.77, tgt],
+      [0.85, tgt],
       [0.92, [tgt[0] - 0.05, 0.16, tgt[2] + 0.02]],
       [1.00, park],
     ], v);
-    const held = v >= 0.32 && v < 0.82;
-    a.reach(grip, held);
+    // Smooth continuous jaw squeeze (0.28..0.34) & release (0.79..0.85) so fingers physically clamp the bowl rim before lift
+    const squeeze = smooth((v - 0.28) / 0.06);
+    const release = smooth((v - 0.79) / 0.06);
+    const gripAmt = squeeze * (1 - release);
+    const held = v >= 0.34 && v < 0.80;
+    a.reach(grip, gripAmt);
     b.rot = quat.id();
-    if (v < 0.32) b.pos = [src[0], srcY, src[2]];
-    else if (held) b.pos = [grip[0], grip[1] - 0.034, grip[2]];
-    else if (dropMode) {
-      const f = smooth((v - 0.82) / 0.12);
-      b.pos = [tgt[0], lerp(0.03, 0.02, f), tgt[2] + f * 0.06];
+    if (v < 0.34) b.pos = [src[0], srcY, src[2]];
+    else if (held) {
+      b.pos = [grip[0], grip[1] - 0.014, grip[2]];
+      // Subtle physical carry inertia tilt during horizontal transit
+      const carry = Math.sin(((v - 0.34) / 0.46) * Math.PI);
+      b.rot = quat.euler(carry * 0.03, 0, -carry * 0.045);
+    } else if (dropMode) {
+      const f = smooth((v - 0.80) / 0.14);
+      b.pos = [tgt[0], lerp(dstY + 0.01, 0.02, f), tgt[2] + f * 0.06];
       b.rot = quat.euler(0.5 * f, 0, 0.7 * f);
     } else b.pos = [dst[0], dstY, dst[2]];
+    if (b.ao) {
+      const restY = v < 0.5 ? srcY : dstY;
+      const liftFade = 1 - smooth((b.pos[1] - restY) / 0.028);
+      b.ao.color = [1, 1, 1, liftFade];
+    }
   };
 
   api.set = (u, mode = 'ok') => {

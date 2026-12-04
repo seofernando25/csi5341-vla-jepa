@@ -73,3 +73,157 @@ export function planeGeom() {
   quad(g, [-0.5, -0.5, 0], [0.5, -0.5, 0], [0.5, 0.5, 0], [-0.5, 0.5, 0], [0, 0, 1]);
   return g;
 }
+
+// Surface of revolution around Y from [[r, y], ...] profile (bottom to top), with smooth analytic normals.
+export function latheGeom(pts, seg = 36) {
+  const g = make(), n = pts.length;
+  const nrm2 = pts.map(([r, y], i) => {
+    const p0 = pts[Math.max(0, i - 1)], p1 = pts[Math.min(n - 1, i + 1)];
+    const dr = p1[0] - p0[0], dy = p1[1] - p0[1];
+    const l = Math.hypot(dr, dy) || 1;
+    // Outward normal for bottom-to-top profile: (+dy, -dr)
+    return [dy / l, -dr / l];
+  });
+  for (let j = 0; j < n; j++) {
+    const [r, y] = pts[j], [nr, ny] = nrm2[j], v = j / (n - 1);
+    for (let i = 0; i <= seg; i++) {
+      const a = (i / seg) * Math.PI * 2, c = Math.cos(a), s = Math.sin(a);
+      g.pos.push(c * r, y, s * r);
+      g.nrm.push(c * nr, ny, s * nr);
+      g.uv.push(i / seg, v);
+    }
+  }
+  const stride = seg + 1;
+  for (let j = 0; j < n - 1; j++) {
+    for (let i = 0; i < seg; i++) {
+      const a = j * stride + i, b = a + 1, c = a + stride, d = c + 1;
+      g.idx.push(a, c, b, b, c, d);
+    }
+  }
+  return g;
+}
+
+// Realistic two-piece telescoping pharmaceutical gelatin capsule along Y (total length `len`, body radius `r`, cap radius `r * 1.055`).
+export function capsuleShellGeom(r, len, seg = 36, rings = 12) {
+  const rCap = r * 1.055, half = len * 0.5;
+  const yBot = -half + r, yTop = half - rCap;
+  const pts = [];
+  // Bottom hemisphere (body)
+  for (let i = 0; i <= rings; i++) {
+    const t = -Math.PI / 2 + (i / rings) * (Math.PI / 2);
+    pts.push([Math.max(0.00001, Math.cos(t) * r), yBot + Math.sin(t) * r]);
+  }
+  // Body barrel up to telescoping cap seam
+  const ySeam = -len * 0.04;
+  pts.push([r, ySeam - r * 0.06]);
+  // Crisp rounded bevel lip where the wider cap slips over the body
+  pts.push([r * 1.015, ySeam]);
+  pts.push([rCap * 0.992, ySeam + r * 0.04]);
+  pts.push([rCap, ySeam + r * 0.12]);
+  // Cap barrel up to top hemisphere
+  pts.push([rCap, yTop]);
+  // Top hemisphere (cap)
+  for (let i = 1; i <= rings; i++) {
+    const t = (i / rings) * (Math.PI / 2);
+    pts.push([Math.max(0.00001, Math.cos(t) * rCap), yTop + Math.sin(t) * rCap]);
+  }
+  return latheGeom(pts, seg);
+}
+
+// Subtle internal double-wall gelatin overlap sleeve around the telescoping seam.
+export function capsuleSeamBandGeom(r, len, seg = 32) {
+  const rIn = r * 0.985, y0 = -len * 0.04, y1 = len * 0.085;
+  return latheGeom([[rIn, y0], [rIn, (y0 + y1) * 0.5], [rIn, y1]], seg);
+}
+
+// Deterministic packed microbeads ("balls") merged into two color-varied meshes inside a capsule cavity.
+export function capsuleBeadsGeom(r, len, seed = 1, seg = 10, rings = 7) {
+  let s = seed | 0;
+  const rnd = () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
+  const rCav = r * 0.87, halfCyl = len * 0.5 - r * 1.02;
+  const placed = [];
+  // Deterministic 3D close-packing inside the capsule cavity (cylinder + hemispherical ends)
+  const inside = (x, y, z, br) => {
+    const yc = Math.max(-halfCyl, Math.min(halfCyl, y));
+    const dy = y - yc;
+    return Math.hypot(x, dy, z) + br <= rCav;
+  };
+  for (let attempt = 0; attempt < 5200 && placed.length < 118; attempt++) {
+    const br = r * (0.14 + rnd() * 0.055);
+    const y = (rnd() * 2 - 1) * (len * 0.5 - r * 0.28);
+    const ang = rnd() * Math.PI * 2, rad = Math.sqrt(rnd()) * (rCav - br);
+    const x = Math.cos(ang) * rad, z = Math.sin(ang) * rad;
+    if (!inside(x, y, z, br)) continue;
+    let ok = true;
+    for (let i = 0; i < placed.length; i++) {
+      const p = placed[i], minD = (br + p[3]) * 0.94;
+      const dx = x - p[0], dy = y - p[1], dz = z - p[2];
+      if (dx * dx + dy * dy + dz * dz < minD * minD) { ok = false; break; }
+    }
+    if (ok) placed.push([x, y, z, br, rnd() < 0.28 ? 1 : 0]);
+  }
+  const gs = [make(), make()];
+  for (const [cx, cy, cz, br, grp] of placed) {
+    const g = gs[grp], base = g.pos.length / 3;
+    for (let j = 0; j <= rings; j++) {
+      const phi = -Math.PI / 2 + (j / rings) * Math.PI, cp = Math.cos(phi), sp = Math.sin(phi);
+      for (let i = 0; i <= seg; i++) {
+        const th = (i / seg) * Math.PI * 2, ct = Math.cos(th), st = Math.sin(th);
+        const nx = cp * ct, ny = sp, nz = cp * st;
+        g.pos.push(cx + nx * br, cy + ny * br, cz + nz * br);
+        g.nrm.push(nx, ny, nz);
+        g.uv.push(i / seg, j / rings);
+      }
+    }
+    const stride = seg + 1;
+    for (let j = 0; j < rings; j++) {
+      for (let i = 0; i < seg; i++) {
+        const a = base + j * stride + i, b = a + 1, c = a + stride, d = c + 1;
+        g.idx.push(a, c, b, b, c, d);
+      }
+    }
+  }
+  return gs;
+}
+
+// Smoothly beveled 2D profile [[z, y], ...] (CCW in Z-Y plane) extruded along X width `w` with chamfered side edges.
+export function wedgeGeom(pts, w, bevel = 0.008) {
+  const g = make(), n = pts.length, hw = w * 0.5, hi = hw - bevel;
+  // Compute centroid for inward bevel shrink
+  let cz = 0, cy = 0;
+  for (const [z, y] of pts) { cz += z; cy += y; }
+  cz /= n; cy /= n;
+  const inset = pts.map(([z, y]) => {
+    const dz = z - cz, dy = y - cy, l = Math.hypot(dz, dy) || 1;
+    return [z - (dz / l) * bevel * 0.75, y - (dy / l) * bevel * 0.75];
+  });
+  const emitQuad = (p0, p1, p2, p3) => {
+    const ux = p1[0] - p0[0], uy = p1[1] - p0[1], uz = p1[2] - p0[2];
+    const vx = p2[0] - p0[0], vy = p2[1] - p0[1], vz = p2[2] - p0[2];
+    let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+    const l = Math.hypot(nx, ny, nz) || 1; nx /= l; ny /= l; nz /= l;
+    quad(g, p0, p1, p2, p3, [nx, ny, nz]);
+  };
+  // Main extruded perimeter wall (x from -hi to +hi) + left/right bevel skirts
+  for (let i = 0; i < n; i++) {
+    const j = (i + 1) % n;
+    const [z0, y0] = pts[i], [z1, y1] = pts[j];
+    const [iz0, iy0] = inset[i], [iz1, iy1] = inset[j];
+    emitQuad([-hi, y0, z0], [hi, y0, z0], [hi, y1, z1], [-hi, y1, z1]);
+    emitQuad([hi, y0, z0], [hw, iy0, iz0], [hw, iy1, iz1], [hi, y1, z1]);
+    emitQuad([-hw, iy0, iz0], [-hi, y0, z0], [-hi, y1, z1], [-hw, iy1, iz1]);
+  }
+  // Flat left (-hw) and right (+hw) side caps (fan from centroid)
+  for (const [sx, nx] of [[hw, 1], [-hw, -1]]) {
+    const o = g.pos.length / 3;
+    g.pos.push(sx, cy, cz); g.nrm.push(nx, 0, 0); g.uv.push(0.5, 0.5);
+    for (let i = 0; i < n; i++) {
+      g.pos.push(sx, inset[i][1], inset[i][0]); g.nrm.push(nx, 0, 0); g.uv.push(0.5, 0.5);
+    }
+    for (let i = 0; i < n; i++) {
+      const a = o + 1 + i, b = o + 1 + ((i + 1) % n);
+      g.idx.push(...(nx > 0 ? [o, a, b] : [o, b, a]));
+    }
+  }
+  return g;
+}

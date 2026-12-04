@@ -13,10 +13,12 @@ headless Chrome against the real ES modules and GLB assets, checking for:
   5. [UV-SMEAR]   Textured 6-face box (mode=1) with thin side edges (aspect > 8:1, thickness >= 6mm) causing smeared UV borders
   6. [EDGE-CLIP]  Overlay calloutCard extending past 16:9 or 4:3 viewport borders
   7. [OVERLAP]    Two visible overlay calloutCards overlapping in 2D screen space
+  8. [Z-FIGHT]    Coplanar overlapping solid surfaces (within 3mm on an axis with >15mm overlap on the other two) across all 10 beats + Q&A tour
 
 Usage:
   python3 video/tools/audit_scene.py [--steps 20] [--beat N]
 """
+
 from __future__ import annotations
 
 import argparse
@@ -325,6 +327,47 @@ try {
       }
       scanMeshQuality(sc.root, true);
 
+      // 2b. Coplanar [Z-FIGHT] check across distinct visible opaque solid slabs & props (excluding giant studio floor > 10m)
+      function collectSolidMeshes(node, out, pVis, propRoot = null) {
+        const eff = pVis && node.visible;
+        if (!eff || node.overlay || node.max !== undefined) return;
+        const isComposite = !!node._atomic || Array.isArray(node.flaps) || typeof node.read === 'function' || typeof node.reach === 'function' || Array.isArray(node.floors);
+        const curRoot = propRoot || (isComposite ? node : null);
+        if (node.mesh && node.mode !== 2 && node.mode !== 4 && node.color[3] >= 1) {
+          const bb = nodeAABB(node);
+          if (bb[0] < 1e8) {
+            const sx = bb[3] - bb[0], sy = bb[4] - bb[1], sz = bb[5] - bb[2];
+            if (sx < 10 && sz < 10 && sx > 0.04 && sz > 0.04) {
+              out.push({ node, root: curRoot || node, bb, sx, sy, sz });
+            }
+          }
+        }
+        for (const k of node.kids) collectSolidMeshes(k, out, eff, curRoot);
+      }
+      function checkZFight(label, uVal) {
+        const solids = [];
+        collectSolidMeshes(sc.root, solids, true);
+        for (let a = 0; a < solids.length; a++) {
+          const A = solids[a];
+          for (let b = a + 1; b < solids.length; b++) {
+            const B = solids[b];
+            if (A.root === B.root) continue;
+            const ox = Math.min(A.bb[3], B.bb[3]) - Math.max(A.bb[0], B.bb[0]);
+            const oz = Math.min(A.bb[5], B.bb[5]) - Math.max(A.bb[2], B.bb[2]);
+            if (ox > 0.015 && oz > 0.015) {
+              const dyTop = Math.abs(A.bb[4] - B.bb[4]);
+              if (dyTop < 0.003 && (A.sy < 0.08 || B.sy < 0.08)) {
+                findings.push({
+                  type: 'Z-FIGHT', beat: label, u: +uVal.toFixed(3),
+                  msg: `coplanar top y=${A.bb[4].toFixed(3)} (${A.sx.toFixed(2)}x${A.sz.toFixed(2)}@${((A.bb[0]+A.bb[3])/2).toFixed(2)}) x (${B.sx.toFixed(2)}x${B.sz.toFixed(2)}@${((B.bb[0]+B.bb[3])/2).toFixed(2)}) ov=(${ox.toFixed(2)},${oz.toFixed(2)}) @ ${label} u=${uVal.toFixed(2)}`,
+                });
+              }
+            }
+          }
+        }
+      }
+      checkZFight(beat, u);
+
       // 3. Overlay card edge-clip & 2D overlap check
       const rects16 = [];
       cards.forEach((c, ci) => {
@@ -353,6 +396,45 @@ try {
       }
     }
   }
+  // 4. Q&A Camera Tour audit (40 steps across q=0..1): check [Z-FIGHT] across all visible stations
+  if (!ONLY_BEAT && typeof sc.qaTick === 'function') {
+    const qaSteps = 40;
+    for (let qi = 0; qi <= qaSteps; qi++) {
+      const q = qi / qaSteps;
+      sc.qaTick(q, q * (sc.qaDuration || 120), sc.qaCam);
+      sc.root.update();
+      const solids = [];
+      (function collect(node, pVis, propRoot = null) {
+        const eff = pVis && node.visible;
+        if (!eff || node.overlay || node.max !== undefined) return;
+        const isComposite = !!node._atomic || Array.isArray(node.flaps) || typeof node.read === 'function' || typeof node.reach === 'function' || Array.isArray(node.floors);
+        const curRoot = propRoot || (isComposite ? node : null);
+        if (node.mesh && node.mode !== 2 && node.mode !== 4 && node.color[3] >= 1) {
+          const bb = nodeAABB(node);
+          if (bb[0] < 1e8) {
+            const sx = bb[3] - bb[0], sy = bb[4] - bb[1], sz = bb[5] - bb[2];
+            if (sx < 10 && sz < 10 && sx > 0.04 && sz > 0.04) solids.push({ root: curRoot || node, bb, sx, sy, sz });
+          }
+        }
+        for (const k of node.kids) collect(k, eff, curRoot);
+      })(sc.root, true);
+      for (let a = 0; a < solids.length; a++) {
+        const A = solids[a];
+        for (let b = a + 1; b < solids.length; b++) {
+          const B = solids[b];
+          if (A.root === B.root) continue;
+          const ox = Math.min(A.bb[3], B.bb[3]) - Math.max(A.bb[0], B.bb[0]);
+          const oz = Math.min(A.bb[5], B.bb[5]) - Math.max(A.bb[2], B.bb[2]);
+          if (ox > 0.015 && oz > 0.015 && Math.abs(A.bb[4] - B.bb[4]) < 0.003 && (A.sy < 0.08 || B.sy < 0.08)) {
+            findings.push({
+              type: 'Z-FIGHT', beat: 'QA', u: +q.toFixed(3),
+              msg: `coplanar top y=${A.bb[4].toFixed(3)} (${A.sx.toFixed(2)}x${A.sz.toFixed(2)}@${((A.bb[0]+A.bb[3])/2).toFixed(2)}) x (${B.sx.toFixed(2)}x${B.sz.toFixed(2)}@${((B.bb[0]+B.bb[3])/2).toFixed(2)}) ov=(${ox.toFixed(2)},${oz.toFixed(2)}) @ QA q=${q.toFixed(2)}`,
+            });
+          }
+        }
+      }
+    }
+  }
   document.getElementById('out').textContent = JSON.stringify({ ok: true, count: findings.length, findings });
 } catch (e) {
   document.getElementById('out').textContent = JSON.stringify({ ok: false, error: e.stack || String(e) });
@@ -370,9 +452,11 @@ def main() -> int:
     tmp = SITE / "_audit_scene.html"
     tmp.write_text(AUDIT_HTML)
     try:
+
         class H(http.server.SimpleHTTPRequestHandler):
             def __init__(self, *a, **kw):
                 super().__init__(*a, directory=str(SITE), **kw)
+
             def log_message(self, *a):
                 pass
 
@@ -382,16 +466,27 @@ def main() -> int:
 
         q = f"steps={args.steps}" + (f"&beat={args.beat}" if args.beat else "")
         url = f"http://localhost:{port}/_audit_scene.html?{q}"
-        r = subprocess.run([
-            CHROME, "--headless=new", "--disable-gpu-sandbox", "--use-gl=angle",
-            "--enable-webgl", "--ignore-gpu-blocklist", "--virtual-time-budget=12000",
-            "--dump-dom", url,
-        ], capture_output=True, text=True, check=True)
+        r = subprocess.run(
+            [
+                CHROME,
+                "--headless=new",
+                "--disable-gpu-sandbox",
+                "--use-gl=angle",
+                "--enable-webgl",
+                "--ignore-gpu-blocklist",
+                "--virtual-time-budget=12000",
+                "--dump-dom",
+                url,
+            ],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
         httpd.shutdown()
     finally:
         tmp.unlink(missing_ok=True)
 
-    m = re.search(r'<pre id="out">(.*?)</pre>', r.stdout, re.S)
+    m = re.search(r'<pre id="out">(.*?)</pre>', r.stdout, re.DOTALL)
     if not m:
         print("ERROR: audit output not found", file=sys.stderr)
         return 2
@@ -406,7 +501,7 @@ def main() -> int:
     for f in findings:
         k = (f["type"], f["beat"])
         by_beat.setdefault(k, []).append(f["msg"])
-    for (tp, bt), msgs in sorted(by_beat.items()):
+    for (tp, bt), msgs in sorted(by_beat.items(), key=lambda kv: (kv[0][0], str(kv[0][1]))):
         print(f"  [{tp}] beat {bt}: {len(msgs)}x  e.g. {msgs[0]}")
     return 1 if findings else 0
 

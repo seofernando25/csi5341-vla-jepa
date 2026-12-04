@@ -27,7 +27,11 @@ uniform float uNear, uFar;
 float lin(float d){ return 2.0 * uNear * uFar / (uFar + uNear - (2.0 * d - 1.0) * (uFar - uNear)); }
 float ign(vec2 p){ return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
 vec3 aces(vec3 x){ return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0); }
-float coc(float z){ return clamp(abs(z - uP.x) / z * uP.y, 0.0, 14.0); }
+float coc(float z){
+  float band = max(0.08, uP.x * 0.14);
+  float dz = max(0.0, abs(z - uP.x) - band);
+  return clamp(dz / max(z, 0.05) * uP.y, 0.0, 14.0);
+}
 void main(){
   float z0 = lin(texture(uD, vUV).r);
   // screen-space ambient occlusion (depth-difference, rotated disc)

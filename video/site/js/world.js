@@ -8,6 +8,7 @@ import {
 import { agent, flag, kitchenScale, field, cvs } from './extras.js';
 import { cuttingMatTex } from './workshop.js';
 import { asset } from './glb.js';
+import { capsuleShellGeom, capsuleSeamBandGeom, capsuleBeadsGeom, planeGeom } from './geom.js';
 import { Node } from './node.js';
 import { quat, smooth, seg, lerp, clamp } from './math.js';
 
@@ -29,14 +30,36 @@ export function buildWorld() {
   }
   scrim.pos = [0, 0, -0.84];
 
-  // Shared cutting-mat texture for individual studio station pads
-  const matTex = cuttingMatTex(1024, 540);
+  // Shared tournament-green wool baize felt texture for studio workbenches
+  const matTex = cuttingMatTex(1536, 810);
+  const padFeltG = planeGeom();
   const stationPad = (x, z, w = 1.60, d = 1.06) => {
     const g = new Node();
-    g.add(box(w + 0.06, 0.040, d + 0.06, 'kraft_dark', x, 0.020, z));
-    const top = box(w, 0.014, d, [1, 1, 1, 1], x, 0.049, z);
-    top.tex = matTex; top.mode = 1; top.mat = [0.8, 0, 0];
-    g.add(top);
+    const rw = 0.030, rh = Y0 + 0.004; // 4mm raised pool-table walnut cushion rim around the flush felt bed
+    // Solid walnut sub-deck underneath the felt bed (enclosed by rails, 12mm below Y0)
+    const sub = box(w, 0.044, d, [0.28, 0.18, 0.11, 1], x, 0.022, z);
+    sub.mat = [0.65, 0.04, 0];
+    // Plush baize felt bed (flat top-only plane at exact Y0 — zero UV smearing on side edges)
+    const felt = new Node(padFeltG, [1, 1, 1, 1]);
+    felt.tex = matTex; felt.mode = 1; felt.mat = [0.97, 0.0, 0.0]; felt.shadow = false;
+    felt.pos = [x, Y0, z]; felt.rot = quat.euler(-Math.PI / 2, 0, 0); felt.scale = [w, d, 1];
+    // 4 clean satin-walnut perimeter cushion rails framing the felt bed
+    const mkRail = (bw, bd, px, pz) => {
+      const r = box(bw, rh, bd, [0.30, 0.19, 0.11, 1], px, rh * 0.5, pz);
+      r.mat = [0.38, 0.06, 0];
+      return r;
+    };
+    const rN = mkRail(w, rw, x, z - d * 0.5 - rw * 0.5);
+    const rS = mkRail(w, rw, x, z + d * 0.5 + rw * 0.5);
+    const rW = mkRail(rw, d, x - w * 0.5 - rw * 0.5, z);
+    const rE = mkRail(rw, d, x + w * 0.5 + rw * 0.5, z);
+    g.add(sub, felt, rN, rS, rW, rE);
+    // 4 brushed-brass corner inlays at the mitered walnut rail corners
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+      const c = box(rw, rh, rw, [0.70, 0.54, 0.28, 1], x + sx * (w * 0.5 + rw * 0.5), rh * 0.5, z + sz * (d * 0.5 + rw * 0.5));
+      c.mat = [0.26, 0.85, 0];
+      g.add(c);
+    }
     return g;
   };
 
@@ -125,9 +148,9 @@ export function buildWorld() {
   pr2.rot = quat.euler(0, 0.22, 0);
   const rcTex2 = receiptCanvas('THE BILL', [['WEIGHTS', '5.6 GB'], ['PER 7-ACTION', '73 ms'], '-', ['EDGE TARGET', '< 2 GB'], ['OVER BY', '+3.6 GB']]);
   const rcW2 = 0.132, rcH2 = (rcW2 * rcTex2.height) / rcTex2.width, N2 = 24;
-  const paper2 = new Node(); paper2.pos = [0, 0.124, -0.092];
+  const paper2 = new Node(); paper2.pos = [0, 0.126, -0.114];
   const strips2 = Array.from({ length: N2 }, () => {
-    const st = new Node(UP, [1, 1, 1, 1]); st.tex = rcTex2; st.mode = 2; st.shadow = true;
+    const st = new Node(UP, [1, 1, 1, 1]); st.tex = rcTex2; st.mode = 1; st.mat = [0.88, 0, 0]; st.shadow = true;
     paper2.add(st); return st;
   });
   pr2.add(paper2);
@@ -385,9 +408,9 @@ export function buildWorld() {
   // =========================================================================
   const x8M = 9.80, x8R = 11.85;
   const grp8 = new Node();
-  // Dark matte stage pad under command center + cutting-mat pad under final physical ~1 GB station
+  // Dark grounded obsidian stage desk under command center (cleanly separated from Beat 7R & Beat 8R pads) + cutting-mat pad under final physical ~1 GB station
   grp8.add(
-    box(2.55, 0.012, 1.45, [0.06, 0.08, 0.10, 1], x8M, Y0 - 0.006, -0.25),
+    box(2.14, Y0, 1.38, [0.06, 0.08, 0.10, 1], x8M, Y0 * 0.5, -0.25),
     stationPad(x8R - 0.08, -0.10, 1.65, 1.40),
   );
 
@@ -448,13 +471,84 @@ export function buildWorld() {
   const failSet8 = new Set();
   { let sd = 97; while (failSet8.size < 27) { sd = (sd * 1664525 + 1013904223) >>> 0; failSet8.add(sd % 500); } }
 
+  // Authentic 1999 Matrix Digital Rain (Rezmason-style): mirrored half-width katakana,
+  // per-column hashed speeds/trails/gaps, stationary wake glyphs with sparse organic flicker,
+  // glowing white-mint head & exponential phosphor-green decay.
+  const matrixChars = 'ｦｧｨｩｪｫｬｭｮｯｰｱｲｳｴｵｶｷｸｹｺｻｼｽｾｿﾀﾁﾂﾃﾄﾅﾆﾇﾈﾉﾊﾋﾌﾍﾎﾏﾐﾑﾒﾓﾔﾕﾖﾗﾘﾙﾚﾛﾜﾝ012345789Z:."=*+-<>¦|_';
+  const mHash = (n) => {
+    let x = (n | 0) ^ 0x9e3779b9;
+    x = Math.imul(x ^ (x >>> 16), 0x85ebca6b);
+    x = Math.imul(x ^ (x >>> 13), 0xc2b2ae35);
+    return ((x ^ (x >>> 16)) >>> 0) / 4294967296;
+  };
+  const drawMatrixRain = (ctx, W, H, tSec, mix = 0.45) => {
+    if (mix <= 0.01) return;
+    ctx.save();
+    ctx.globalAlpha = mix;
+    ctx.fillStyle = 'rgba(2, 10, 6, 0.58)';
+    ctx.fillRect(0, 0, W, H);
+    const colW = 19, rowH = 21;
+    const cols = Math.ceil(W / colW), rows = Math.ceil(H / rowH);
+    ctx.font = '700 17px "IBM Plex Mono",monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.scale(-1, 1); // horizontally mirror once per frame instead of save/restore per glyph
+    for (let c = 0; c < cols; c++) {
+      const s0 = mHash(c * 31 + 7), s1 = mHash(c * 67 + 13), s2 = mHash(c * 113 + 29), s3 = mHash(c * 179 + 41);
+      // Skip ~12% of columns slightly or dim background layers for natural depth
+      const depth = s3 < 0.25 ? 0.52 : s3 < 0.72 ? 0.82 : 1.0;
+      const speed = 4.2 + s0 * 9.8; // cells per second (wide organic range)
+      const trail = 7 + Math.floor(s1 * 18); // 7..24 glyphs long
+      const gap = 5 + Math.floor(s2 * 22); // dark breathing gap between drops
+      const cycle = rows + trail + gap;
+      const pos = tSec * speed + s2 * cycle * 3.7;
+      const dropId = Math.floor(pos / cycle);
+      const headRow = pos - dropId * cycle;
+      const cx = -(c * colW + colW * 0.5);
+      const rStart = Math.max(0, Math.floor(headRow - trail));
+      const rEnd = Math.min(rows - 1, Math.floor(headRow));
+      for (let r = rStart; r <= rEnd; r++) {
+        const dist = headRow - r;
+        if (dist < 0 || dist > trail) continue;
+        const frac = 1 - dist / trail;
+        // Glyphs lock in place per (col, row, dropId); ~11% mutate asynchronously on their own clock
+        const cellSeed = c * 997 + r * 37 + dropId * 131;
+        const mutRate = mHash(cellSeed + 5) < 0.11 ? Math.floor(tSec * (2.5 + mHash(cellSeed + 9) * 5.5)) : 0;
+        const chIdx = Math.floor(mHash(cellSeed + mutRate * 53) * matrixChars.length);
+        const ch = matrixChars[chIdx];
+        const y = r * rowH + rowH * 0.5;
+        const isHead = dist < 1.0;
+        const isNear = dist < 2.2;
+        const isFlicker = mutRate > 0 && ((tSec * 6 + mHash(cellSeed)) % 1) < 0.18;
+        if (isHead) {
+          ctx.fillStyle = `rgba(52, 245, 150, ${0.38 * depth})`;
+          ctx.fillText(ch, cx, y);
+          ctx.fillStyle = depth > 0.7 ? '#f0fff7' : `rgba(195, 255, 224, ${depth})`;
+          ctx.fillText(ch, cx, y);
+        } else if (isNear || isFlicker) {
+          ctx.fillStyle = `rgba(110, 255, 175, ${Math.min(1, (0.78 + 0.22 * frac) * depth)})`;
+          ctx.fillText(ch, cx, y);
+        } else {
+          const a = Math.max(0.05, Math.pow(frac, 1.85) * 0.88 * depth);
+          const gVal = Math.round(135 + 105 * frac);
+          const rVal = Math.round(12 + 32 * frac * frac);
+          const bVal = Math.round(45 + 65 * frac);
+          ctx.fillStyle = `rgba(${rVal}, ${gVal}, ${bVal}, ${a})`;
+          ctx.fillText(ch, cx, y);
+        }
+      }
+    }
+    ctx.restore();
+  };
+
   let lastK8C = -1, lastK8L = -1, lastK8R = -1;
-  const drawAgentScreens = (u, tSec) => {
+  const drawAgentScreens = (u, tSec, qaGlitch = 0) => {
     const boot = smooth(seg(u, 0.00, 0.08));
     const lockWin = smooth(seg(u, 0.40, 0.50));
-    const keyC = Math.round(u * 240) + (Math.floor(tSec * 12) % 60) * 1000;
-    const keyL = Math.round(u * 120);
-    const keyR = Math.round(smooth(seg(u, 0.34, 0.66)) * 120);
+    const gBucket = qaGlitch > 0.01 ? Math.floor(tSec * 12) * 100000 : 0;
+    const keyC = Math.round(u * 240) + (Math.floor(tSec * 12) % 60) * 1000 + gBucket;
+    const keyL = Math.round(u * 120) + gBucket;
+    const keyR = Math.round(smooth(seg(u, 0.34, 0.66)) * 120) + gBucket;
 
     // ---- 1. CENTER MONOLITH (logical 1280x720 -> 960x540): Diff Stream + Search DAG + Pareto Strip ----
     if (keyC !== lastK8C) {
@@ -550,6 +644,7 @@ export function buildWorld() {
     // Subtle scanline sweep
     const scanY = ((tSec * 120) % H);
     gC.fillStyle = 'rgba(110,231,216,0.06)'; gC.fillRect(0, scanY, W, 14);
+    if (qaGlitch > 0.01) drawMatrixRain(gC, W, H, tSec, qaGlitch * 0.52);
     gC.restore();
     scr8C.cv._dirty = true;
     }
@@ -585,6 +680,7 @@ export function buildWorld() {
       gL.fillStyle = isWinner ? '#ffd166' : oks[i] ? '#6ee7d8' : '#ff5c4d';
       gL.fillRect(bx + 14, by + 76, (bw - 28) * (isWinner ? 1 : cyc), 10);
     }
+    if (qaGlitch > 0.01) drawMatrixRain(gL, 640, 560, tSec + 1.3, qaGlitch * 0.42);
     gL.restore();
     scr8L.cv._dirty = true;
     }
@@ -616,6 +712,7 @@ export function buildWorld() {
     gR.fillText('~1.0 GB (-80%)', 614, 480);
     gR.fillStyle = 'rgba(250,247,240,0.6)'; gR.font = '600 16px "IBM Plex Mono",monospace'; gR.textAlign = 'left';
     gR.fillText('WITHIN BASELINE MARGIN', 26, 524);
+    if (qaGlitch > 0.01) drawMatrixRain(gR, 640, 560, tSec + 2.7, qaGlitch * 0.42);
     gR.restore();
     scr8R.cv._dirty = true;
     }
@@ -670,7 +767,181 @@ export function buildWorld() {
   // Add all zones to ONE unified scene root
   const rightZones = new Node();
   rightZones.add(grp5, grp6, grp7, grp8, grp9, grp10);
-  s.root.add(scrim, heroPad, heroGrp, warehouse, grp2, rightZones);
+  // =========================================================================
+  // Q&A-ONLY DISCREET PHYSICAL EASTER EGGS (hidden during main 4:38 talk)
+  // =========================================================================
+  const qaEggs = Object.assign(new Node(), { _atomic: 'env' });
+  qaEggs.visible = false;
+
+  // 1. Portal Weighted Companion Cube (tucked outside q=0.00 frustum so it never pops in; glides into view during q=0.09..0.14)
+  const compCube = new Node();
+  const ccS = 0.076, ccHalf = ccS * 0.5;
+  compCube.pos = [x10 + 0.62, Y0 + ccHalf, 0.28];
+  compCube.rot = quat.euler(0, -0.52, 0);
+  // Dark gunmetal recessed chassis + subtle glowing Aperture pink seam channels
+  const ccCore = box(ccS * 0.90, ccS * 0.90, ccS * 0.90, [0.16, 0.17, 0.19, 1]); ccCore.mat = [0.42, 0.35, 0];
+  const ccPinkX = box(ccS * 0.935, ccS * 0.10, ccS * 0.935, [0.96, 0.42, 0.68, 1]); ccPinkX.mat = [0.25, 0.0, 0.55];
+  const ccPinkY = box(ccS * 0.10, ccS * 0.935, ccS * 0.935, [0.96, 0.42, 0.68, 1]); ccPinkY.mat = [0.25, 0.0, 0.55];
+  const ccPinkZ = box(ccS * 0.935, ccS * 0.935, ccS * 0.10, [0.96, 0.42, 0.68, 1]); ccPinkZ.mat = [0.25, 0.0, 0.55];
+  compCube.add(ccCore, ccPinkX, ccPinkY, ccPinkZ);
+  // 8 iconic light-gray beveled corner armor bumpers
+  for (const sx of [-1, 1]) for (const sy of [-1, 1]) for (const sz of [-1, 1]) {
+    const cr = box(ccS * 0.34, ccS * 0.34, ccS * 0.34, [0.76, 0.78, 0.81, 1], sx * ccS * 0.33, sy * ccS * 0.33, sz * ccS * 0.33);
+    cr.mat = [0.36, 0.22, 0]; compCube.add(cr);
+  }
+  // 12 recessed dark-slate mid-edge bumper ribs
+  const ccEdge = [0.34, 0.36, 0.40, 1];
+  for (const sa of [-1, 1]) for (const sb of [-1, 1]) {
+    const e1 = box(ccS * 0.24, ccS * 0.16, ccS * 0.16, ccEdge, 0, sa * ccS * 0.41, sb * ccS * 0.41); e1.mat = [0.40, 0.35, 0];
+    const e2 = box(ccS * 0.16, ccS * 0.24, ccS * 0.16, ccEdge, sa * ccS * 0.41, 0, sb * ccS * 0.41); e2.mat = [0.40, 0.35, 0];
+    const e3 = box(ccS * 0.16, ccS * 0.16, ccS * 0.24, ccEdge, sa * ccS * 0.41, sb * ccS * 0.41, 0); e3.mat = [0.40, 0.35, 0];
+    compCube.add(e1, e2, e3);
+  }
+  // Procedural Aperture Companion Cube circular heart medallion texture
+  const ccHeartTex = (() => {
+    const cv = cvs(256, 256), g = cv.getContext('2d');
+    g.clearRect(0, 0, 256, 256);
+    // Outer dark bevel ring + light-gray circular Aperture medallion
+    g.beginPath(); g.arc(128, 128, 118, 0, Math.PI * 2); g.fillStyle = '#383c42'; g.fill();
+    g.beginPath(); g.arc(128, 128, 102, 0, Math.PI * 2); g.fillStyle = '#d4d7dc'; g.fill();
+    g.beginPath(); g.arc(128, 128, 86, 0, Math.PI * 2); g.strokeStyle = '#5a606a'; g.lineWidth = 6; g.stroke();
+    // Iconic pink Portal Heart
+    g.save();
+    g.translate(128, 134); g.scale(1.12, 1.12);
+    g.beginPath();
+    g.moveTo(0, 44);
+    g.bezierCurveTo(-6, 36, -54, 6, -54, -22);
+    g.bezierCurveTo(-54, -48, -28, -56, -10, -40);
+    g.bezierCurveTo(-3, -34, 0, -24, 0, -24);
+    g.bezierCurveTo(0, -24, 3, -34, 10, -40);
+    g.bezierCurveTo(28, -56, 54, -48, 54, -22);
+    g.bezierCurveTo(54, 6, 6, 36, 0, 44);
+    g.closePath();
+    g.fillStyle = '#f26ca7'; g.fill();
+    g.strokeStyle = '#c83e7c'; g.lineWidth = 4; g.stroke();
+    g.restore();
+    return cv;
+  })();
+  const ccMedG = planeGeom(), ccMedS = ccS * 0.44, ccOff = ccS * 0.478;
+  for (const [p, r] of [
+    [[0, 0, ccOff], quat.id()],
+    [[0, 0, -ccOff], quat.euler(0, Math.PI, 0)],
+    [[ccOff, 0, 0], quat.euler(0, Math.PI / 2, 0)],
+    [[-ccOff, 0, 0], quat.euler(0, -Math.PI / 2, 0)],
+    [[0, ccOff, 0], quat.euler(-Math.PI / 2, 0, 0)],
+  ]) {
+    const m = new Node(ccMedG, [1, 1, 1, 1]);
+    m.tex = ccHeartTex; m.mode = 2; m.mat = [0.28, 0.0, 0.22]; m.shadow = false;
+    m.pos = p; m.rot = r; m.scale = [ccMedS, ccMedS, 1];
+    compCube.add(m);
+  }
+
+  // 2. 2001: HAL 9000 Eye mounted quietly on the dark wall rail behind Beat 9 PROPOSAL.MD (visible in q=0.22..0.28)
+  const hal = new Node();
+  hal.pos = [x9O - 0.14, Y0 + 0.34, -0.81];
+  const halTrim = box(0.088, 0.206, 0.012, [0.58, 0.60, 0.64, 1], 0, 0, 0); halTrim.mat = [0.22, 0.85, 0];
+  const halBody = box(0.076, 0.194, 0.016, [0.05, 0.05, 0.06, 1], 0, 0, 0.003); halBody.mat = [0.18, 0.2, 0];
+  const halRing = cyl(0.024, 0.008, [0.38, 0.40, 0.44, 1], 0, 0.014, 0.011); halRing.rot = quat.euler(Math.PI / 2, 0, 0); halRing.mat = [0.2, 0.85, 0];
+  const halEye = cyl(0.018, 0.008, [0.95, 0.08, 0.05, 1], 0, 0.014, 0.013); halEye.rot = quat.euler(Math.PI / 2, 0, 0); halEye.mat = [0.1, 0, 1.5];
+  const halDot = cyl(0.005, 0.008, [1.0, 0.82, 0.35, 1], 0, 0.014, 0.015); halDot.rot = quat.euler(Math.PI / 2, 0, 0); halDot.mat = [0.1, 0, 2.2];
+  hal.add(halTrim, halBody, halRing, halEye, halDot);
+
+  // 3. 2001: TMA-1 1:4:9 Obsidian Monolith in miniature Tycho lunar excavation plinth (back-left of Beat 7 pad, q=0.54..0.60)
+  const monolith = new Node();
+  monolith.pos = [x7L - 0.52, Y0, -0.50];
+  monolith.rot = quat.euler(0, 0.42, 0);
+  const monoBase = box(0.165, 0.009, 0.135, [0.22, 0.23, 0.24, 1], 0, 0.0045, 0); monoBase.mat = [0.85, 0.05, 0];
+  const monoRim = box(0.135, 0.005, 0.105, [0.13, 0.14, 0.15, 1], 0, 0.011, 0); monoRim.mat = [0.80, 0.08, 0];
+  // Exact 1 : 4 : 9 proportions (0.019 : 0.076 : 0.171), broad 4x9 obsidian face turned cleanly toward the camera
+  const monoSlab = box(0.076, 0.171, 0.019, [0.018, 0.020, 0.024, 1], 0, 0.013 + 0.0855, 0);
+  monoSlab.mat = [0.06, 0.48, 0];
+  monolith.add(monoBase, monoRim, monoSlab);
+  // 4 miniature Tycho excavation corner floodlights aimed toward the monolith
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+    const post = cyl(0.0022, 0.022, [0.35, 0.37, 0.40, 1], sx * 0.066, 0.019, sz * 0.050); post.mat = [0.35, 0.7, 0];
+    const lamp = box(0.007, 0.005, 0.007, [1.0, 0.90, 0.68, 1], sx * 0.064, 0.031, sz * 0.048); lamp.mat = [0.15, 0.0, 1.8];
+    monolith.add(post, lamp);
+  }
+
+  // 4. Blade Runner white Origami Unicorn on the front-right edge of Beat 6 console mat (visible in q=0.66..0.71)
+  const uni = new Node();
+  uni.pos = [x6 + 0.34, Y0, 0.42];
+  uni.rot = quat.euler(0, -0.58, 0);
+  const paperW = [0.95, 0.94, 0.91, 1];
+  const uBody = box(0.036, 0.016, 0.014, paperW, 0, 0.024, 0); uBody.rot = quat.euler(0, 0, 0.10);
+  const uNeck = box(0.012, 0.026, 0.010, paperW, 0.016, 0.036, 0); uNeck.rot = quat.euler(0, 0, -0.36);
+  const uHead = box(0.018, 0.009, 0.009, paperW, 0.024, 0.047, 0); uHead.rot = quat.euler(0, 0, -0.18);
+  const uHorn = box(0.018, 0.003, 0.003, paperW, 0.035, 0.056, 0); uHorn.rot = quat.euler(0, 0, 0.62);
+  const uLegF = box(0.006, 0.020, 0.008, paperW, 0.012, 0.010, 0); uLegF.rot = quat.euler(0, 0, -0.16);
+  const uLegB = box(0.006, 0.020, 0.008, paperW, -0.013, 0.010, 0); uLegB.rot = quat.euler(0, 0, 0.20);
+  const uTail = box(0.016, 0.005, 0.005, paperW, -0.022, 0.026, 0); uTail.rot = quat.euler(0, 0, -0.45);
+  uni.add(uBody, uNeck, uHead, uHorn, uLegF, uLegB, uTail);
+
+  // 5. The Matrix realistic two-piece translucent Red & Blue Capsules with internal microbeads & caustics (visible in q=0.87)
+  const pills = new Node();
+  pills.pos = [prX + 0.18, Y0, prZ + 0.22];
+  const pillR = 0.0064, pillL = 0.032, pillRCap = pillR * 1.055;
+  const pillShellG = capsuleShellGeom(pillR, pillL, 36, 12);
+  const pillBandG = capsuleSeamBandGeom(pillR, pillL, 32);
+  const pillPlaneG = planeGeom();
+  const makeCausticTex = (rgbGlow) => {
+    const cv = cvs(128, 128), g = cv.getContext('2d');
+    // Soft transmitted jewel caustic light pool spilling out beside the capsule
+    g.save();
+    g.translate(66, 73); g.scale(1.0, 0.42);
+    const cg = g.createRadialGradient(0, 0, 2, 0, 0, 56);
+    cg.addColorStop(0.0, `rgba(${rgbGlow},0.68)`);
+    cg.addColorStop(0.40, `rgba(${rgbGlow},0.28)`);
+    cg.addColorStop(0.75, `rgba(${rgbGlow},0.07)`);
+    cg.addColorStop(1.0, `rgba(${rgbGlow},0)`);
+    g.fillStyle = cg; g.beginPath(); g.arc(0, 0, 56, 0, Math.PI * 2); g.fill();
+    g.restore();
+    // Tight dark ambient-occlusion contact shadow directly under the capsule belly
+    g.save();
+    g.translate(64, 62); g.scale(1.0, 0.30);
+    const sh = g.createRadialGradient(0, 0, 2, 0, 0, 52);
+    sh.addColorStop(0.0, 'rgba(0,0,0,0.68)');
+    sh.addColorStop(0.50, 'rgba(0,0,0,0.34)');
+    sh.addColorStop(1.0, 'rgba(0,0,0,0)');
+    g.fillStyle = sh; g.beginPath(); g.arc(0, 0, 52, 0, Math.PI * 2); g.fill();
+    g.restore();
+    return cv;
+  };
+  const makeMatrixCapsule = ({ x, z, yaw, seed, shellCol, bandCol, beadA, beadB, causticRGB }) => {
+    const root = new Node();
+    root.pos = [x, 0, z]; root.rot = quat.euler(0, yaw, 0);
+    const body = new Node();
+    body.pos = [0, pillRCap, 0]; body.rot = quat.euler(0, 0, Math.PI / 2);
+    const [bGeoA, bGeoB] = capsuleBeadsGeom(pillR, pillL, seed);
+    const nA = new Node(bGeoA, beadA); nA.mat = [0.10, 0.04, 0.22];
+    const nB = new Node(bGeoB, beadB); nB.mat = [0.08, 0.04, 0.55];
+    const seam = new Node(pillBandG, bandCol); seam.mode = 4; seam.mat = [0.05, 0.0, 0.14]; seam.shadow = false;
+    const shell = new Node(pillShellG, shellCol); shell.mode = 4; shell.mat = [0.042, 0.0, 0.34]; shell.shadow = false;
+    body.add(nA, nB, seam, shell);
+    const caust = new Node(pillPlaneG, [1, 1, 1, 1]);
+    caust.tex = makeCausticTex(causticRGB); caust.mode = 2; caust.shadow = false;
+    caust.mat = [0.6, 0.0, 0.42];
+    caust.pos = [0, 0.0007, 0]; caust.rot = quat.euler(-Math.PI / 2, 0, 0);
+    caust.scale = [pillL * 1.48, pillR * 4.2, 1];
+    root.add(caust, body);
+    return root;
+  };
+  const redPill = makeMatrixCapsule({
+    x: -0.020, z: 0.006, yaw: 0.68, seed: 1999,
+    shellCol: [0.92, 0.015, 0.01, 0.68], bandCol: [0.48, 0.005, 0.005, 0.55],
+    beadA: [0.86, 0.04, 0.02, 1], beadB: [1.0, 0.34, 0.18, 1],
+    causticRGB: '255,34,14',
+  });
+  const bluePill = makeMatrixCapsule({
+    x: 0.022, z: -0.005, yaw: -0.34, seed: 2099,
+    shellCol: [0.01, 0.30, 0.56, 0.70], bandCol: [0.005, 0.14, 0.32, 0.55],
+    beadA: [0.02, 0.28, 0.68, 1], beadB: [0.16, 0.78, 0.96, 1],
+    causticRGB: '18,188,240',
+  });
+  pills.add(redPill, bluePill);
+
+  qaEggs.add(compCube, hal, monolith, uni, pills);
+  s.root.add(scrim, heroPad, heroGrp, warehouse, grp2, rightZones, qaEggs);
 
   // =========================================================================
   // ONE CONTINUOUS HERMITE CAMERA ACROSS ALL 10 BEATS (g in [0, 10])
@@ -682,8 +953,8 @@ export function buildWorld() {
     [0.62, [0.15, Y0 + 0.40, 1.50], [0.25, Y0 + 0.15, -0.05], 38],
     [0.94, [0.44, Y0 + 0.46, 1.64], [0.48, Y0 + 0.22, -0.05], 40],
     // Beat 2: Glide left to POS terminal -> swoop right to hero tower (1.0 .. 2.0)
-    [1.06, [prX + 0.18, Y0 + 0.30, 0.66], [prX + 0.01, Y0 + 0.13, prZ - 0.04], 35],
-    [1.46, [prX + 0.10, Y0 + 0.26, 0.58], [prX + 0.00, Y0 + 0.17, prZ - 0.06], 34],
+    [1.06, [prX + 0.18, Y0 + 0.30, 0.66], [prX + 0.01, Y0 + 0.13, prZ - 0.04], 35, { focusPoint: [prX, Y0 + 0.18, prZ - 0.10] }],
+    [1.46, [prX + 0.10, Y0 + 0.26, 0.58], [prX + 0.00, Y0 + 0.17, prZ - 0.06], 34, { focusPoint: [prX, Y0 + 0.20, prZ - 0.11] }],
     [1.68, [0.02, Y0 + 0.38, 1.32], [0.04, Y0 + 0.17, -0.06], 37],
     [1.96, [0.06, Y0 + 0.35, 1.24], [0.06, Y0 + 0.16, -0.04], 37],
     // Beat 3: Hero closed-loop -> backdrop drop & 500-table crane-out -> dive back to hero tower (2.0 .. 3.0)
@@ -736,6 +1007,7 @@ export function buildWorld() {
 
   s.tick = (g, t, camFn) => {
     const ct = camFn(g).target;
+    qaEggs.visible = false;
     s.shadowCenter = [ct[0], 0, ct[2]];
 
     // Smooth lighting mood transitions: cold blue in Beat 6 (g in 5..6), obsidian terminal dark-mode in Beat 8 command array (g in 7.0..7.65)
@@ -1084,76 +1356,74 @@ export function buildWorld() {
 
 
   // =========================================================================
-  // POST-PRESENTATION Q&A CAMERA FEST (78s continuous looping tour across all experiments)
-  // Starts seamlessly from the exact Beat 10 end camera and loops back with zero jump.
+  // POST-PRESENTATION Q&A WALK (120s calm, reflective first-person studio tour)
+  // Flows seamlessly from the exact Beat 10 end camera; low eye-level tabletop
+  // angles, shallow DOF, slow breathing pace (no explainer overhead shots).
   // =========================================================================
+  s.qaDuration = 120.0;
   s.qaCam = path([
-    // 0.00..0.10: Slow low orbit around Beat 10's sealed < 2 GB box & working arm
+    // 0.00..0.11 (0:00..0:13): Linger quietly at the closing bench, slowly drifting closer to the working arm & sealed box
     [0.00, [x10 - 0.04, Y0 + 0.40, 1.30], [x10 - 0.06, Y0 + 0.15, 0.04], 36],
-    [0.06, [x10 + 0.52, Y0 + 0.28, 1.04], [x10 - 0.02, Y0 + 0.13, 0.06], 34],
-    [0.12, [x10 - 0.48, Y0 + 0.44, 1.24], [x10 + 0.06, Y0 + 0.14, 0.04], 36],
-    // 0.14..0.24: Glide left across Beat 9's dual scales & glowing PROPOSAL.MD monitor
-    [0.17, [x9O + 1.56, Y0 + 0.26, 0.92], [x9O + 1.24, Y0 + 0.10, 0.00], 35],
-    [0.23, [x9O + 0.48, Y0 + 0.30, 0.72], [x9O + 0.20, Y0 + 0.17, -0.22], 35],
-    // 0.26..0.40: Dramatic dark-mode low sweep across Beat 8's 3-screen coding-agent array
-    [0.28, [x8M + 0.74, Y0 + 0.34, 1.38], [x8M + 0.10, Y0 + 0.34, -0.34], 40],
-    [0.34, [x8M - 0.68, Y0 + 0.40, 1.36], [x8M + 0.04, Y0 + 0.34, -0.34], 40],
-    [0.40, [x8M + 0.02, Y0 + 0.32, 1.12], [x8M + 0.00, Y0 + 0.35, -0.40], 39],
-    // 0.43..0.54: Sweeping overhead-to-3/4 pass over Beat 7 GPU profiler & Beat 6 real-photo collapse
-    [0.45, [x7L + 0.42, Y0 + 0.88, 0.86], [x7L - 0.04, Y0 + 0.02, 0.00], 37],
-    [0.52, [x6 + 0.36, Y0 + 0.86, 0.84], [x6 - 0.02, Y0 + 0.02, -0.06], 37],
-    // 0.56..0.66: Architectural orbit around Beat 5's hero tower & 3B1B precision-cliff plot
-    [0.58, [0.98, Y0 + 0.36, 1.48], [0.62, Y0 + 0.26, -0.08], 37],
-    [0.64, [0.22, Y0 + 0.42, 1.54], [0.56, Y0 + 0.25, -0.08], 37],
-    // 0.68..0.84: Sweeping aerial panorama over the 500-table LIBERO warehouse (all 499 arms working)
-    [0.72, [-2.40, 6.20, 8.80], [0.00, 0.10, -0.60], 40],
-    [0.78, [3.20, 9.60, 12.60], [0.00, 0.00, -0.80], 41],
-    [0.84, [-1.20, 3.80, 5.80], [0.00, 0.12, -0.20], 39],
-    // 0.87..0.94: Drop smoothly down to Beat 2's countertop POS terminal & hero bench
-    [0.89, [prX + 0.44, Y0 + 0.26, 0.66], [prX + 0.00, Y0 + 0.14, prZ - 0.04], 34],
-    [0.94, [8.40, Y0 + 2.40, 5.20], [10.00, Y0 + 0.25, -0.20], 40],
-    // 1.00: Seamless return to Beat 10 opening frame
+    [0.06, [x10 + 0.48, Y0 + 0.24, 0.94], [x10 - 0.14, Y0 + 0.13, 0.08], 34],
+    [0.12, [x10 - 0.56, Y0 + 0.28, 0.98], [x10 + 0.16, Y0 + 0.13, 0.04], 34],
+    // 0.15..0.28 (0:18..0:34): Slow eye-level walk past Beat 9's dual scales & the softly lit PROPOSAL.MD monitor
+    [0.18, [x9O + 1.62, Y0 + 0.22, 0.84], [x9O + 1.18, Y0 + 0.10, -0.02], 34],
+    [0.24, [x9O + 0.64, Y0 + 0.25, 0.56], [x9O + 0.22, Y0 + 0.18, -0.26], 34],
+    [0.29, [x9O - 0.58, Y0 + 0.27, 0.88], [x9O - 0.98, Y0 + 0.12, -0.04], 35],
+    // 0.33..0.50 (0:40..1:00): Step quietly into the dark obsidian Beat 8 command center; slow first-person gaze across the glowing terminals
+    [0.34, [x8M + 0.86, Y0 + 0.32, 1.32], [x8M + 0.12, Y0 + 0.34, -0.34], 38],
+    [0.41, [x8M + 0.06, Y0 + 0.30, 0.96], [x8M - 0.08, Y0 + 0.35, -0.42], 37],
+    [0.48, [x8M - 0.82, Y0 + 0.34, 1.24], [x8M + 0.06, Y0 + 0.33, -0.32], 38],
+    // 0.53..0.67 (1:04..1:20): Step back into warm light; low oblique glide across the brushed-aluminum profiler & 2-bit camera console
+    [0.54, [x7L + 0.72, Y0 + 0.34, 0.78], [x7L - 0.12, Y0 + 0.04, -0.04], 35],
+    [0.60, [x7L - 0.58, Y0 + 0.28, 0.82], [x7L + 0.10, Y0 + 0.03, 0.00], 35],
+    [0.66, [x6 + 0.62, Y0 + 0.30, 0.76], [x6 - 0.10, Y0 + 0.04, -0.04], 35],
+    [0.71, [x6 - 0.52, Y0 + 0.22, 1.24], [x6 - 0.32, Y0 + 0.10, 0.88], 35],
+    // 0.75..0.85 (1:30..1:42): Quiet contemplative pass along the hero bench, looking past the cliff display to the arm & book stack
+    [0.76, [1.48, Y0 + 0.34, 1.06], [0.58, Y0 + 0.24, -0.10], 35],
+    [0.82, [0.46, Y0 + 0.28, 1.18], [-0.14, Y0 + 0.14, 0.06], 35],
+    // 0.86..0.99 (1:43..1:59): Slow drift past the warm countertop receipt printer & smooth bench-level return glide along the lit studio corridor
+    [0.87, [prX + 0.42, Y0 + 0.24, 0.68], [prX - 0.02, Y0 + 0.15, prZ - 0.04], 34],
+    [0.91, [3.60, Y0 + 0.46, 1.56], [4.90, Y0 + 0.20, -0.12], 36],
+    [0.95, [10.60, Y0 + 0.46, 1.58], [11.90, Y0 + 0.22, -0.12], 36],
+    [0.98, [15.40, Y0 + 0.44, 1.48], [16.40, Y0 + 0.18, -0.06], 36],
+    // 1.00 (2:00): Seamless return to Beat 10 closing frame for infinite calm loop
     [1.00, [x10 - 0.04, Y0 + 0.40, 1.30], [x10 - 0.06, Y0 + 0.15, 0.04], 36],
   ]);
 
   s.qaTick = (q, t, camFn) => {
     const cam = camFn(q);
-    const camX = cam.eye[0];
+    const camX = cam.eye[0], minX = Math.min(camX, cam.target[0]), maxX = Math.max(camX, cam.target[0]);
     s.shadowCenter = [cam.target[0], 0, cam.target[2]];
 
-    // Lighting moods: cool blue over Beat 6 (q ~ 0.49..0.55), obsidian dark-mode over Beat 8 (q ~ 0.25..0.42)
-    const cold = smooth(seg(q, 0.48, 0.51)) * (1 - smooth(seg(q, 0.54, 0.57)));
-    const dark8 = smooth(seg(q, 0.25, 0.28)) * (1 - smooth(seg(q, 0.40, 0.43)));
+    // Gentle reflective lighting moods: cool blue over Beat 6 (q ~ 0.63..0.73), obsidian dark-mode in Beat 8 (q ~ 0.31..0.51)
+    const cold = smooth(seg(q, 0.63, 0.66)) * (1 - smooth(seg(q, 0.71, 0.74)));
+    const dark8 = smooth(seg(q, 0.31, 0.35)) * (1 - smooth(seg(q, 0.48, 0.52)));
     const sunR = lerp(1.85, 0.9, cold), sunG = lerp(1.65, 1.1, cold), sunB = lerp(1.35, 1.6, cold);
     s.sunCol = [lerp(sunR, 0.45, dark8), lerp(sunG, 0.62, dark8), lerp(sunB, 0.72, dark8)];
     s.sky = [lerp(lerp(0.26, 0.28, cold), 0.08, dark8), lerp(lerp(0.28, 0.36, cold), 0.12, dark8), lerp(lerp(0.32, 0.55, cold), 0.16, dark8)];
     s.ground = [lerp(lerp(0.16, 0.18, cold), 0.05, dark8), lerp(lerp(0.13, 0.20, cold), 0.07, dark8), lerp(lerp(0.10, 0.28, cold), 0.09, dark8)];
     s.bg = [lerp(lerp(0.92, 0.62, cold), 0.05, dark8), lerp(lerp(0.87, 0.68, cold), 0.07, dark8), lerp(lerp(0.77, 0.74, cold), 0.09, dark8)];
 
-    // Warehouse aerial panorama during q = 0.67..0.86
-    const inWh = q > 0.66 && q < 0.87;
-    const whDrop = smooth(seg(q, 0.67, 0.71)) * (1 - smooth(seg(q, 0.83, 0.86)));
-    warehouse.visible = inWh;
-    rightZones.visible = !inWh;
-    scrim.visible = whDrop < 0.98;
-    scrim.pos = [0, lerp(0.0, -3.10, whDrop), -0.84];
-    if (scrim.visible) {
-      for (let i = 0; i < wallBays.length; i++) wallBays[i][1].visible = Math.abs(wallBays[i][0] - camX) < 5.5;
-    }
-    s.shadowRadius = lerp(2.8, 18.0, whDrop);
-    s.fog = lerp(0.004, 0.0005, whDrop);
+    warehouse.visible = false;
+    rightZones.visible = true;
+    scrim.visible = true;
+    scrim.pos = [0, 0, -0.84];
+    for (let i = 0; i < wallBays.length; i++) wallBays[i][1].visible = wallBays[i][0] > minX - 7.5 && wallBays[i][0] < maxX + 9.5;
+    s.shadowRadius = 3.2;
+    s.fog = 0.004;
 
-    // Distance-based zone culling around current camera X
-    heroPad.visible = heroGrp.visible = camX < 5.0;
-    grp2.visible = !inWh && camX < 2.5;
-    grp5.visible = !inWh && camX > -1.5 && camX < 4.5;
-    grp6.visible = !inWh && camX > 0.5 && camX < 6.5;
-    grp7.visible = !inWh && camX > 2.5 && camX < 10.5;
-    grp8.visible = !inWh && camX > 6.5 && camX < 15.0;
-    grp9.visible = !inWh && camX > 10.5 && camX < 19.0;
-    grp10.visible = !inWh && camX > 14.0;
+    // Sightline-aware zone culling around both camera eye and look target (prevents empty corridor voids on return glide)
+    heroPad.visible = heroGrp.visible = minX < 6.5;
+    grp2.visible = minX < 4.5;
+    grp5.visible = maxX > -2.5 && minX < 6.5;
+    grp6.visible = maxX > -0.5 && minX < 8.0;
+    grp7.visible = maxX > 1.5 && minX < 12.0;
+    grp8.visible = maxX > 5.5 && minX < 16.0;
+    grp9.visible = maxX > 9.5 && minX < 20.0;
+    grp10.visible = maxX > 12.0;
 
-    // Hide transient presentation callout cards so Q&A tour is pure clean 3D showcase
+    // Hide all explainer callout cards so the reflective walk is pure calm 3D space
     cModel1.visible = cBench1.visible = bx1.visible = bx4.visible = false;
     pol3.visible = ticket3.visible = cn3.visible = cBar3.visible = false;
     cards3.forEach((c) => { c.visible = false; });
@@ -1162,9 +1432,9 @@ export function buildWorld() {
     cRule2.visible = cBit5.visible = blind6.visible = cFit7.visible = false;
     cRes8.visible = cRem8.visible = cScore9.visible = cCheat9.visible = cBefore9.visible = cPeak9.visible = cSum10.visible = false;
 
-    // Keep hero & showcase experiments gently alive!
+    // Gentle living lab ambience
     if (heroGrp.visible) {
-      T_hero.set((t * 0.14) % 1, 'loop');
+      T_hero.set((t * 0.11) % 1, 'loop');
       for (let i = 0; i <= 2; i++) {
         const fl = tw_hero.floors[i]; fl.visible = true; fl.pos = [0, fl.base, 0]; fl.rot = quat.id(); fl.scale = [1, 1, 1];
       }
@@ -1176,26 +1446,32 @@ export function buildWorld() {
       act.visible = true; act.pos = [0, dec.base + decH + 0.004, 0]; act.rot = quat.id(); act.scale = [1, 1, 1];
     }
     if (grp5.visible) { board5.pos[1] = Y0 + 0.355; drawPlot5(4.0); }
-    if (inWh) warehouse.set(t, 1, 1.0);
     if (grp2.visible) {
       paper2.visible = true;
       const L = rcH2, ds = L / N2;
       let y = 0, z = 0;
       for (let i = 0; i < N2; i++) {
-        const f = (i + 0.5) / N2, sway = Math.sin(t * 2.2 - f * 2.5) * 0.012 * f * f;
+        const f = (i + 0.5) / N2, sway = Math.sin(t * 1.8 - f * 2.5) * 0.010 * f * f;
         const th = 0.08 + 1.15 * f * f + sway, dy = ds * Math.cos(th), dz = -ds * Math.sin(th);
         const st = strips2[i]; st.pos = [0, y + dy * 0.5, z + dz * 0.5]; st.rot = quat.euler(-th, 0, 0); st.scale = [rcW2, ds * 1.06, 1];
         st.uv = [0, i / N2, 1, 1 / N2]; y += dy; z += dz;
       }
     }
-    if (grp6.visible) { drawBoard6(0.75); T6.set((t * 0.15) % 1, 'empty'); }
-    if (grp7.visible) { drawProf7(0.84); tw7.pos[1] = Y0 + 0.006; T7.set((t * 0.14) % 1, 'loop'); }
-    if (grp8.visible) { drawAgentScreens(0.55 + 0.25 * Math.sin(t * 0.25), t); setThin(tw8, 0.2); WM8.visible = false; }
+    if (grp6.visible) { drawBoard6(0.75); T6.set((t * 0.12) % 1, 'empty'); }
+    if (grp7.visible) { drawProf7(0.84); tw7.pos[1] = Y0 + 0.006; T7.set((t * 0.11) % 1, 'loop'); }
+    qaEggs.visible = true;
+    halEye.mat = [0.1, 0, 1.2 + 0.55 * Math.sin(t * 1.4)];
+    if (grp8.visible) {
+      // Discreet ~4.2s Matrix rain + innocent :3 -> smug :3 glitch right as camera centers on monolith (q = 0.382..0.418)
+      const qaGlitch = smooth(seg(q, 0.388, 0.398)) * (1 - smooth(seg(q, 0.408, 0.418)));
+      drawAgentScreens(0.55 + 0.22 * Math.sin(t * 0.18), t, qaGlitch);
+      setThin(tw8, 0.2); WM8.visible = false;
+    }
     if (grp9.visible) { doc9.set([1, 2, 3], 1.0); sc9.read('0.00 GB', true); }
     if (grp10.visible) {
       lid10.pos = [bx10X, Y0 + BOXH + 0.003, bx10Z]; lid10.rot = quat.id();
       box10.flaps.forEach((f) => { f.visible = false; });
-      T10.set((t * 0.14) % 1, 'loop');
+      T10.set((t * 0.11) % 1, 'loop');
     }
   };
 

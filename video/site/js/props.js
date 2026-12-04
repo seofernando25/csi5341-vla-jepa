@@ -1,5 +1,5 @@
 // Cardboard props built from unit meshes. Units are metres; the bench top is y = 0, camera side is +z.
-import { boxGeom, cylGeom, planeGeom, sheetGeom } from './geom.js';
+import { boxGeom, cylGeom, planeGeom, sheetGeom, wedgeGeom, latheGeom } from './geom.js';
 import { Node } from './node.js';
 import { asset } from './glb.js';
 import { v3, quat } from './math.js';
@@ -135,8 +135,71 @@ export function shippingBox({ w = 0.32, d = 0.28, h = 0.2, text = '4 GB', sub = 
   return g;
 }
 
-export function bowl(c = 'orange') { return Object.assign(asset('bowl', { bowl: col(c) }), { _atomic: 'bowl' }); }
-export function plate() { return Object.assign(asset('plate'), { _atomic: 'plate' }); }
+// Soft radial ambient-occlusion contact shadow disc for grounding tabletop props
+let _aoTex = null;
+function aoShadowTex() {
+  if (_aoTex) return _aoTex;
+  const c = cv(128, 128), g = c.getContext('2d');
+  const rg = g.createRadialGradient(64, 64, 10, 64, 64, 62);
+  rg.addColorStop(0.0, 'rgba(6,12,8,0.58)');
+  rg.addColorStop(0.58, 'rgba(6,12,8,0.28)');
+  rg.addColorStop(1.0, 'rgba(6,12,8,0)');
+  g.fillStyle = rg; g.beginPath(); g.arc(64, 64, 62, 0, Math.PI * 2); g.fill();
+  return (_aoTex = c);
+}
+function contactDisc(r, y) {
+  const n = new Node(UP, [1, 1, 1, 1]);
+  n.tex = aoShadowTex(); n.mode = 2; n.shadow = false;
+  n.pos = [0, y, 0]; n.rot = quat.euler(-Math.PI / 2, 0, 0); n.scale = [r * 2, r * 2, 1];
+  return n;
+}
+
+// Smooth 56-segment glazed stoneware ceramic bowl (recessed foot ring, curved belly, rolled lip, deep interior cavity)
+let _bowlG = null, _bowlRimG = null;
+export function bowl(c = 'orange') {
+  if (!_bowlG) {
+    _bowlG = latheGeom([
+      [0.0001, -0.0155], [0.028, -0.0155], [0.031, -0.016], [0.0335, -0.016], [0.035, -0.012],
+      [0.041, -0.004], [0.047, 0.006], [0.051, 0.016], [0.053, 0.023],
+      [0.052, 0.0255], [0.0495, 0.0255], [0.048, 0.022],
+      [0.045, 0.012], [0.039, 0.001], [0.030, -0.007], [0.016, -0.010], [0.0001, -0.0105],
+    ], 56);
+    _bowlRimG = latheGeom([
+      [0.0528, 0.0235], [0.0534, 0.0248], [0.0518, 0.0260], [0.0492, 0.0258], [0.0486, 0.0242],
+    ], 56);
+  }
+  const g = Object.assign(new Node(), { _atomic: 'bowl' });
+  const body = new Node(_bowlG, typeof c === 'string' && c === 'orange' ? [0.84, 0.43, 0.16, 1] : col(c));
+  body.mat = [0.14, 0.05, 0];
+  const rim = new Node(_bowlRimG, [0.94, 0.84, 0.68, 1]);
+  rim.mat = [0.20, 0.08, 0]; rim.shadow = false;
+  const ao = contactDisc(0.050, -0.0152);
+  g.ao = ao;
+  g.add(body, rim, ao);
+  return g;
+}
+
+// Smooth 64-segment bone-china porcelain plate with recessed well, flared wing rim, and brushed-gold gilt pinstripe
+let _plateG = null, _plateGoldG = null;
+export function plate() {
+  if (!_plateG) {
+    _plateG = latheGeom([
+      [0.0001, -0.003], [0.054, -0.003], [0.058, -0.0038], [0.062, -0.0038], [0.067, -0.001],
+      [0.082, 0.0035], [0.098, 0.0095], [0.105, 0.0135], [0.106, 0.0150],
+      [0.1035, 0.0155], [0.094, 0.0115], [0.076, 0.0055], [0.064, 0.0032], [0.0001, 0.0028],
+    ], 64);
+    _plateGoldG = latheGeom([
+      [0.068, 0.0040], [0.0725, 0.0050], [0.0725, 0.0054], [0.068, 0.0044],
+    ], 64);
+  }
+  const g = Object.assign(new Node(), { _atomic: 'plate' });
+  const body = new Node(_plateG, [0.95, 0.94, 0.91, 1]);
+  body.mat = [0.11, 0.04, 0];
+  const gilt = new Node(_plateGoldG, [0.80, 0.64, 0.28, 1]);
+  gilt.mat = [0.20, 0.88, 0]; gilt.shadow = false;
+  g.add(body, gilt, contactDisc(0.092, -0.0032));
+  return g;
+}
 
 // Joint positions of the two-link arm (base at the origin) reaching so its fingertips sit at `grip`.
 export function armPose(grip, holding = true, s = 1) {
@@ -149,19 +212,131 @@ export function armPose(grip, holding = true, s = 1) {
   return { sh, el, wrist, hand, tips: [-1, 1].map((d) => [[hand[0], hand[1], hand[2] + d * 0.012 * s], [grip[0], grip[1], grip[2] + d * sp]]) };
 }
 
-// Two-link steel arm on a Forma base: joint housings, a gripper hand and a black cable bundle; reach(grip) takes a world-space grip point.
+// Precision porcelain-white, dark anodized titanium & brushed-gold articulated robotics arm (Franka/Kinova industrial craft).
+let _armGeo = null;
+function getArmGeo() {
+  if (_armGeo) return _armGeo;
+  const baseFlange = latheGeom([
+    [0.088, 0.0], [0.088, 0.010], [0.084, 0.014], [0.068, 0.016], [0.064, 0.026], [0.052, 0.030], [0.0001, 0.030],
+  ], 48);
+  const baseTurret = latheGeom([
+    [0.050, 0.028], [0.050, 0.044], [0.044, 0.056], [0.034, 0.066], [0.0001, 0.066],
+  ], 44);
+  const goldRing = latheGeom([
+    [0.052, 0.026], [0.0535, 0.028], [0.0535, 0.033], [0.052, 0.035],
+  ], 48);
+  const jointDrum = latheGeom([
+    [0.0001, -0.034], [0.022, -0.034], [0.028, -0.030], [0.032, -0.022],
+    [0.032, 0.022], [0.028, 0.030], [0.022, 0.034], [0.0001, 0.034],
+  ], 40);
+  const jointTrim = latheGeom([
+    [0.026, -0.0315], [0.029, -0.029], [0.029, -0.025], [0.026, -0.024],
+    [0.026, 0.024], [0.029, 0.025], [0.029, 0.029], [0.026, 0.0315],
+  ], 40);
+  const linkCowling = latheGeom([
+    [0.0001, -0.50], [0.96, -0.50], [1.06, -0.44], [1.02, -0.10], [0.90, 0.25], [0.84, 0.45], [0.78, 0.50], [0.0001, 0.50],
+  ], 36);
+  const linkCollar = latheGeom([
+    [1.04, -0.47], [1.10, -0.45], [1.10, -0.37], [1.04, -0.35],
+  ], 36);
+  const wristHousing = latheGeom([
+    [0.0001, -0.036], [0.017, -0.036], [0.020, -0.032], [0.020, 0.004], [0.015, 0.010], [0.0001, 0.010],
+  ], 36);
+  _armGeo = { baseFlange, baseTurret, goldRing, jointDrum, jointTrim, linkCowling, linkCollar, wristHousing };
+  return _armGeo;
+}
+
 export function arm(s = 1) {
-  const g = new Node(), steel = (n, rough = 0.3) => Object.assign(n, { mat: [rough, 0.9, 0] }), r = (rad, c, m) => steel(rod([0, 0, 0], [0, 1, 0], rad * s, c), m);
-  const upper = r(0.02, [0.66, 0.68, 0.72, 1]), fore = r(0.016, [0.7, 0.72, 0.75, 1]), cable = Object.assign(rod([0, 0, 0], [0, 1, 0], 0.005 * s, [0.04, 0.04, 0.05, 1]), { mat: [0.6, 0, 0] }), cable2 = Object.assign(rod([0, 0, 0], [0, 1, 0], 0.005 * s, [0.04, 0.04, 0.05, 1]), { mat: [0.6, 0, 0] });
-  const base = asset('arm_base').size(s), j1 = asset('arm_joint').size(s * 0.95), j2 = asset('arm_joint').size(s * 0.8), hand = asset('arm_hand').size(s * 0.8), post = r(0.028, [0.55, 0.57, 0.6, 1]);
-  setRod(post, [0, 0.01 * s, 0], [0, 0.07 * s, 0], 0.028 * s); j1.pos = [0, 0.07 * s, 0];
-  g.add(base, post, upper, fore, cable, cable2, j1, j2, hand);
-  const yaw = (a, b) => quat.euler(0, Math.atan2(b[2] - a[2], -(b[0] - a[0])), 0); // joint axis (z) perpendicular to the arm plane
+  const G = getArmGeo();
+  const g = new Node();
+  const pearl = [0.92, 0.92, 0.90, 1], titDark = [0.15, 0.17, 0.20, 1], titMid = [0.34, 0.37, 0.42, 1], gold = [0.82, 0.65, 0.29, 1];
+
+  // Sculpted precision pedestal base + 8 hex mounting bolts + gold harmonic-drive ring
+  const baseGrp = new Node().size(s);
+  const flange = new Node(G.baseFlange, titDark); flange.mat = [0.28, 0.82, 0];
+  const turret = new Node(G.baseTurret, pearl); turret.mat = [0.22, 0.14, 0];
+  const bGold = new Node(G.goldRing, gold); bGold.mat = [0.20, 0.88, 0];
+  baseGrp.add(flange, turret, bGold, contactDisc(0.102, 0.0008));
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2;
+    const bolt = cyl(0.0048, 0.007, titMid, Math.cos(a) * 0.075, 0.0145, Math.sin(a) * 0.075);
+    bolt.mat = [0.22, 0.90, 0];
+    baseGrp.add(bolt);
+  }
+
+  // Precision harmonic-drive joint housings (shoulder & elbow)
+  const makeJoint = (sc, led = false) => {
+    const j = new Node().size(sc * s);
+    const drum = new Node(G.jointDrum, titDark); drum.rot = quat.euler(Math.PI / 2, 0, 0); drum.mat = [0.26, 0.84, 0];
+    const trim = new Node(G.jointTrim, gold); trim.rot = quat.euler(Math.PI / 2, 0, 0); trim.mat = [0.20, 0.88, 0];
+    const cap = cyl(0.014, 0.071, titMid, 0, 0, 0); cap.rot = quat.euler(Math.PI / 2, 0, 0); cap.mat = [0.22, 0.88, 0];
+    j.add(drum, trim, cap);
+    if (led) {
+      const l = cyl(0.025, 0.004, [0.30, 0.95, 0.72, 1], 0, 0, 0.0325);
+      l.rot = quat.euler(Math.PI / 2, 0, 0); l.mat = [0.15, 0.0, 1.4];
+      j.add(l);
+    }
+    return j;
+  };
+  const j1 = makeJoint(1.0, true), j2 = makeJoint(0.84, false);
+  j1.pos = [0, 0.07 * s, 0];
+
+  // Smooth tapered porcelain-white aerospace arm links + dark anodized titanium collars + routed cable harness
+  const makeLink = () => {
+    const lnk = new Node();
+    const cowl = new Node(G.linkCowling, pearl); cowl.mat = [0.22, 0.14, 0];
+    const colA = new Node(G.linkCollar, titDark); colA.mat = [0.28, 0.82, 0];
+    const colB = new Node(G.linkCollar, gold); colB.pos = [0, 0.34, 0]; colB.scale = [0.84, 0.55, 0.84]; colB.mat = [0.20, 0.88, 0];
+    lnk.add(cowl, colA, colB);
+    return lnk;
+  };
+  const upper = makeLink(), fore = makeLink();
+  const cable = Object.assign(rod([0, 0, 0], [0, 1, 0], 0.0042 * s, [0.06, 0.07, 0.08, 1]), { mat: [0.45, 0.1, 0] });
+  const cable2 = Object.assign(rod([0, 0, 0], [0, 1, 0], 0.0038 * s, [0.06, 0.07, 0.08, 1]), { mat: [0.45, 0.1, 0] });
+
+  // Articulated wide-span parallel-jaw precision gripper (physically clamps the bowl's outer walls at ±0.051 m)
+  const hand = new Node().size(s);
+  const wBody = new Node(G.wristHousing, titDark); wBody.mat = [0.26, 0.84, 0];
+  const wGold = cyl(0.021, 0.005, gold, 0, -0.006, 0); wGold.mat = [0.20, 0.88, 0];
+  const wLed = box(0.009, 0.004, 0.003, [0.30, 0.96, 0.72, 1], 0, -0.022, 0.020); wLed.mat = [0.1, 0, 1.6];
+  // Machined wide linear actuator bridge + twin chrome guide rods
+  const rail = box(0.148, 0.012, 0.024, titDark, 0, -0.041, 0); rail.mat = [0.28, 0.84, 0];
+  const railCap = box(0.046, 0.016, 0.028, titMid, 0, -0.041, 0); railCap.mat = [0.22, 0.88, 0];
+  const guideF = cyl(0.0026, 0.142, [0.82, 0.84, 0.88, 1], 0, -0.046, 0.008); guideF.rot = quat.euler(0, 0, Math.PI / 2); guideF.mat = [0.12, 0.95, 0];
+  const guideB = cyl(0.0026, 0.142, [0.82, 0.84, 0.88, 1], 0, -0.046, -0.008); guideB.rot = quat.euler(0, 0, Math.PI / 2); guideB.mat = [0.12, 0.95, 0];
+  const makeJaw = (dir) => {
+    const jw = new Node();
+    const car = box(0.015, 0.014, 0.026, titMid, 0, -0.044, 0); car.mat = [0.26, 0.86, 0];
+    const upperF = box(0.008, 0.024, 0.016, pearl, 0, -0.060, 0); upperF.mat = [0.22, 0.16, 0];
+    const knuckle = cyl(0.0055, 0.019, gold, 0, -0.072, 0); knuckle.rot = quat.euler(Math.PI / 2, 0, 0); knuckle.mat = [0.20, 0.88, 0];
+    // Contoured lower gripping finger angled subtly inward to match the ceramic bowl's outer wall slope
+    const lowerGrp = new Node();
+    lowerGrp.pos = [0, -0.072, 0]; lowerGrp.rot = quat.euler(0, 0, -dir * 0.14);
+    const lowerF = box(0.007, 0.028, 0.015, pearl, 0, -0.014, 0); lowerF.mat = [0.22, 0.16, 0];
+    const pad = box(0.004, 0.024, 0.014, [0.07, 0.08, 0.09, 1], -dir * 0.0042, -0.014, 0); pad.mat = [0.82, 0.0, 0];
+    lowerGrp.add(lowerF, pad);
+    jw.add(car, upperF, knuckle, lowerGrp);
+    return jw;
+  };
+  const jawL = makeJaw(-1), jawR = makeJaw(1);
+  hand.add(wBody, wGold, wLed, rail, railCap, guideF, guideB, jawL, jawR);
+
+  g.add(baseGrp, upper, fore, cable, cable2, j1, j2, hand);
+  const yaw = (a, b) => quat.euler(0, Math.atan2(b[2] - a[2], -(b[0] - a[0])), 0);
   g.reach = (grip, holding = true) => {
-    const q = armPose(v3.sub(grip, g.pos), holding, s), rot = yaw(q.sh, q.wrist), off = (p, o) => [p[0], p[1] + o * s, p[2]];
-    setRod(upper, q.sh, q.el, 0.02 * s); setRod(fore, q.el, q.wrist, 0.016 * s);
-    setRod(cable, off(q.sh, 0.028), off(q.el, 0.026), 0.005 * s); setRod(cable2, off(q.el, 0.026), off(q.wrist, 0.012), 0.005 * s);
-    j1.rot = j2.rot = rot; j2.pos = q.el; hand.pos = [q.wrist[0], q.wrist[1] - 0.01 * s, q.wrist[2]]; hand.rot = rot;
+    const clampAmt = typeof holding === 'number' ? Math.max(0, Math.min(1, holding)) : (holding ? 1 : 0);
+    const q = armPose(v3.sub(grip, g.pos), clampAmt > 0.5, s), rot = yaw(q.sh, q.wrist), off = (p, o) => [p[0], p[1] + o * s, p[2]];
+    setRod(upper, q.sh, q.el, 0.022 * s);
+    setRod(fore, q.el, q.wrist, 0.0175 * s);
+    setRod(cable, off(q.sh, 0.028), off(q.el, 0.026), 0.0042 * s);
+    setRod(cable2, off(q.el, 0.026), off(q.wrist, 0.014), 0.0038 * s);
+    j1.rot = j2.rot = rot; j2.pos = q.el;
+    hand.pos = [q.wrist[0], q.wrist[1] - 0.002 * s, q.wrist[2]];
+    hand.rot = rot;
+    // Smooth continuous jaw travel: 0.072m wide open (clear of 0.053m bowl rim) -> 0.056m flush clamp against outer wall
+    const jawX = 0.072 - clampAmt * 0.016;
+    jawL.pos = [-jawX, 0, 0];
+    jawR.pos = [jawX, 0, 0];
   };
   return g;
 }
@@ -175,25 +350,31 @@ export function thread(p0, p1, lift = 0.25, n = 14) { // red thread as a chain o
   return g;
 }
 
-// Thermal-paper receipt: lines are strings or [left, right]; '-' is a dashed rule.
-export function receiptCanvas(title, lines, { w = 380 } = {}) {
-  const lh = 38, h = 150 + lines.length * lh + 120, c = cv(w, h), g = c.getContext('2d');
-  const grad = g.createLinearGradient(0, 0, w, 0); grad.addColorStop(0, '#f1eee6'); grad.addColorStop(0.5, '#f8f6f0'); grad.addColorStop(1, '#efece3');
-  g.fillStyle = grad; g.beginPath(); g.moveTo(0, 0); g.lineTo(w, 0); g.lineTo(w, h - 14);
-  for (let x = w; x > 0; x -= 14) g.lineTo(x - 7, h - (x / 14) % 2 * 12 - 2);
+// High-contrast thermal-paper receipt: lines are strings or [left, right]; '-' is a crisp horizontal rule.
+export function receiptCanvas(title, lines, { w = 720 } = {}) {
+  const lh = 72, h = 230 + lines.length * lh + 170, c = cv(w, h), g = c.getContext('2d');
+  // Warm anti-bloom matte thermal paper with subtle edge shading
+  const grad = g.createLinearGradient(0, 0, w, 0);
+  grad.addColorStop(0, '#dedbd2'); grad.addColorStop(0.12, '#eceae2'); grad.addColorStop(0.88, '#eceae2'); grad.addColorStop(1, '#dcd9cf');
+  g.fillStyle = grad; g.beginPath(); g.moveTo(0, 0); g.lineTo(w, 0); g.lineTo(w, h - 22);
+  for (let x = w; x > 0; x -= 24) g.lineTo(x - 12, h - ((x / 24) % 2) * 18 - 4);
   g.closePath(); g.fill();
-  g.fillStyle = '#26231f'; g.textBaseline = 'middle'; g.font = `bold 34px ${FONT.mono}`; g.textAlign = 'center'; g.fillText(title, w / 2, 48);
-  g.font = `22px ${FONT.mono}`; g.fillText('* * * * * * * * * * * *', w / 2, 92);
+  // Header title & crisp modern Square-style divider rule
+  g.fillStyle = '#0e1114'; g.textBaseline = 'middle'; g.font = `700 58px ${FONT.mono}`; g.textAlign = 'center';
+  g.fillText(title, w / 2, 76);
+  g.fillStyle = '#181c20'; g.fillRect(42, 134, w - 84, 5);
   lines.forEach((l, i) => {
-    const y = 150 + i * lh;
-    if (l === '-') { g.textAlign = 'center'; g.fillText('- '.repeat(14), w / 2, y); return; }
+    const y = 212 + i * lh;
+    if (l === '-') { g.fillStyle = '#181c20'; g.fillRect(42, y - 2, w - 84, 4); return; }
     const [a, b] = Array.isArray(l) ? l : [l, ''];
-    g.textAlign = 'left'; g.font = `bold 26px ${FONT.mono}`; g.fillText(a, 26, y);
-    g.textAlign = 'right'; g.fillText(b, w - 26, y);
-    if (b) { const aw = g.measureText(a).width; g.font = '22px ' + FONT.mono; g.textAlign = 'left'; g.fillText('.'.repeat(Math.max(2, Math.floor((w - 70 - aw - g.measureText(b).width) / 13))), 30 + aw, y + 4); }
+    const isAlert = String(a).includes('OVER') || String(b).includes('+');
+    g.fillStyle = isAlert ? '#b91c1c' : '#0e1114';
+    g.textAlign = 'left'; g.font = `700 44px ${FONT.mono}`; g.fillText(a, 44, y);
+    g.textAlign = 'right'; g.font = `700 48px ${FONT.mono}`; g.fillText(b, w - 44, y);
   });
-  const r = rng(7); g.fillStyle = '#26231f';
-  for (let x = 40; x < w - 40; x += 2 + Math.floor(r() * 5)) g.fillRect(x, h - 100, 1 + Math.floor(r() * 3), 50);
+  // Crisp high-contrast barcode at bottom
+  const r = rng(7); g.fillStyle = '#0e1114';
+  for (let x = 76; x < w - 76; x += 4 + Math.floor(r() * 9)) g.fillRect(x, h - 142, 2 + Math.floor(r() * 5), 76);
   return c;
 }
 export const receipt = (title, lines, width = 0.15, curl = 0) => {
@@ -307,63 +488,81 @@ export function drawPath3D(points, { r = 0.0032, color = 'teal', overlay = false
   return g;
 }
 
-// Sleek angled countertop POS receipt terminal (matte white/graphite chassis, glowing angled screen, tactile keypad, top thermal receipt slot).
+// Sleek Square-Terminal-style sculpted matte-white countertop POS terminal (angled full-bleed touchscreen facing camera, front EMV chip slot, integrated rear thermal receipt slot).
 export function posTerminal({ screenTitle = 'VLA-JEPA BILL', line1 = '5.6 GB  VRAM', line2 = '73 ms / STEP', badge = 'OVER < 2 GB LIMIT' } = {}) {
   const g = new Node();
-  const body = (w, h, d, c, x, y, z, rough = 0.35, metal = 0.05) => {
-    const n = box(w, h, d, c, x, y, z); n.mat = [rough, metal, 0]; return n;
-  };
-  const whiteShell = [0.95, 0.96, 0.97, 1], sideShell = [0.86, 0.88, 0.90, 1], darkTrim = [0.14, 0.16, 0.19, 1], darkKey = [0.22, 0.25, 0.29, 1];
+  // Seamless sculpted white wedge profile (CCW in Z-Y): low rounded front nose (+Z) sloping smoothly up to rear printer crest (-Z)
+  const shellG = wedgeGeom([
+    [-0.112, 0.002],
+    [0.115, 0.002],
+    [0.136, 0.012],
+    [0.140, 0.028],
+    [0.130, 0.036],
+    [-0.095, 0.128],
+    [-0.132, 0.124],
+    [-0.138, 0.112],
+    [-0.136, 0.016],
+  ], 0.194, 0.010);
+  const shell = new Node(shellG, [0.92, 0.93, 0.94, 1]);
+  shell.mat = [0.28, 0.04, 0];
+  g.add(shell);
 
-  // Lower flat footprint + angled wedge body
-  g.add(body(0.20, 0.022, 0.28, sideShell, 0, 0.011, 0, 0.42, 0.08));
-  g.add(body(0.204, 0.055, 0.16, whiteShell, 0, 0.044, -0.055, 0.30, 0.04));
-  // Rear rounded paper-roll housing
-  const rollDrum = cyl(0.052, 0.198, darkTrim, 0, 0.072, -0.105);
-  rollDrum.rot = quat.euler(0, 0, Math.PI / 2); rollDrum.mat = [0.35, 0.15, 0];
-  g.add(rollDrum);
-  // Top thermal paper slot lip
-  g.add(body(0.152, 0.010, 0.018, [0.06, 0.07, 0.08, 1], 0, 0.123, -0.092, 0.5, 0.1));
+  // Subtle recessed dark-graphite underside foot pad for grounded studio shadow
+  const foot = box(0.168, 0.004, 0.210, [0.18, 0.20, 0.22, 1], 0, 0.002, 0);
+  foot.mat = [0.65, 0.05, 0];
+  g.add(foot);
 
-  // Angled face deck (tilted ~26 deg toward camera)
+  // Front EMV chip-card insertion slot (centered on the low front nose)
+  const slotTrim = box(0.106, 0.011, 0.005, [0.76, 0.78, 0.80, 1], 0, 0.020, 0.138);
+  slotTrim.mat = [0.32, 0.12, 0];
+  const slotGap = box(0.096, 0.005, 0.006, [0.05, 0.06, 0.07, 1], 0, 0.020, 0.139);
+  slotGap.mat = [0.55, 0.05, 0];
+  g.add(slotTrim, slotGap);
+
+  // Integrated recessed thermal paper exit slot along the top rear crest
+  const paperSlot = box(0.142, 0.005, 0.014, [0.07, 0.08, 0.09, 1], 0, 0.126, -0.114);
+  paperSlot.mat = [0.55, 0.10, 0];
+  g.add(paperSlot);
+
+  // Full-bleed glossy jet-black glass bezel + crisp Square-style touchscreen flush on the sloped front face (+22.2 deg toward camera)
+  const slopeAngle = Math.atan2(0.128 - 0.036, 0.130 - (-0.095));
   const deck = new Node();
-  deck.pos = [0, 0.066, 0.010];
-  deck.rot = quat.euler(-0.45, 0, 0);
-  deck.add(body(0.196, 0.024, 0.270, whiteShell, 0, -0.010, 0, 0.28, 0.05));
-  deck.add(body(0.178, 0.004, 0.246, darkTrim, 0, 0.003, -0.002, 0.25, 0.15));
+  deck.pos = [0, (0.036 + 0.128) * 0.5, (0.130 - 0.095) * 0.5];
+  deck.rot = quat.euler(slopeAngle, 0, 0);
 
-  // Glowing touchscreen canvas (upper half of deck)
-  const scCv = cv(512, 340), gx = scCv.getContext('2d');
-  gx.fillStyle = '#0f1419'; gx.fillRect(0, 0, 512, 340);
-  gx.fillStyle = '#1b242c'; gx.fillRect(16, 16, 480, 52);
-  gx.fillStyle = '#6ee7d8'; gx.font = `700 24px ${FONT.mono}`; gx.textAlign = 'left'; gx.textBaseline = 'middle';
-  gx.fillText(screenTitle, 32, 42);
-  gx.fillStyle = '#faf7f0'; gx.font = `700 54px ${FONT.display}`;
-  gx.fillText(line1, 32, 134);
-  gx.fillStyle = 'rgba(250,247,240,0.82)'; gx.font = `600 36px ${FONT.mono}`;
-  gx.fillText(line2, 32, 200);
-  gx.fillStyle = '#a8321f'; gx.fillRect(32, 248, 448, 62);
-  gx.fillStyle = '#faf7f0'; gx.font = `700 28px ${FONT.mono}`; gx.textAlign = 'center';
-  gx.fillText(badge, 256, 280);
+  const bezel = box(0.164, 0.004, 0.222, [0.04, 0.045, 0.055, 1], 0, 0.001, 0);
+  bezel.mat = [0.12, 0.15, 0];
+  deck.add(bezel);
+
+  // High-resolution Square-style clean white touchscreen UI
+  const scCv = cv(640, 840), gx = scCv.getContext('2d');
+  gx.fillStyle = '#f2f3f5'; gx.fillRect(0, 0, 640, 840);
+  // Subtle top status bar
+  gx.fillStyle = '#e5e7eb'; gx.fillRect(0, 0, 640, 92);
+  gx.fillStyle = '#111827'; gx.font = `700 32px ${FONT.mono}`; gx.textAlign = 'center'; gx.textBaseline = 'middle';
+  gx.fillText(screenTitle, 320, 48);
+  // Iconic Square-style crisp status circle emblem (crimson alert ring)
+  gx.strokeStyle = '#c83223'; gx.lineWidth = 10;
+  gx.beginPath(); gx.arc(320, 232, 74, 0, Math.PI * 2); gx.stroke();
+  gx.fillStyle = '#c83223'; gx.font = `700 84px ${FONT.display}`; gx.fillText('!', 320, 236);
+  // Big crisp primary telemetry
+  gx.fillStyle = '#0f172a'; gx.font = `700 86px ${FONT.display}`;
+  gx.fillText(line1, 320, 405);
+  gx.fillStyle = '#475569'; gx.font = `700 44px ${FONT.mono}`;
+  gx.fillText(line2, 320, 495);
+  // Crisp horizontal divider
+  gx.fillStyle = '#cbd5e1'; gx.fillRect(64, 560, 512, 4);
+  // Crimson rounded-style status pill
+  gx.fillStyle = '#b91c1c'; gx.fillRect(64, 616, 512, 112);
+  gx.fillStyle = '#ffffff'; gx.font = `700 38px ${FONT.mono}`;
+  gx.fillText(badge, 320, 674);
+
   const scr = new Node(UP, [1, 1, 1, 1]);
-  scr.tex = scCv; scr.mode = 1; scr.mat = [0.2, 0, 0.9]; scr.shadow = false;
+  scr.tex = scCv; scr.mode = 1; scr.mat = [0.16, 0.0, 0.24]; scr.shadow = false;
   scr.rot = quat.euler(-Math.PI / 2, 0, 0);
-  scr.scale = [0.162, 0.108, 1];
-  scr.pos = [0, 0.0065, -0.056];
+  scr.scale = [0.148, 0.194, 1];
+  scr.pos = [0, 0.0038, 0];
   deck.add(scr);
-
-  // Tactile Ingenico-style keypad below touchscreen (3x3 numpad + red/yellow/green action row)
-  for (let r = 0; r < 3; r++) {
-    for (let c = 0; c < 3; c++) {
-      deck.add(body(0.044, 0.005, 0.018, [0.84, 0.86, 0.88, 1], (c - 1) * 0.052, 0.006, 0.022 + r * 0.024, 0.4, 0.05));
-    }
-  }
-  const actCols = [[0.82, 0.22, 0.18, 1], [0.92, 0.74, 0.20, 1], [0.18, 0.66, 0.36, 1]];
-  actCols.forEach((colV, c) => {
-    deck.add(body(0.044, 0.006, 0.020, colV, (c - 1) * 0.052, 0.0065, 0.096, 0.35, 0.05));
-  });
-  // Front card-dip slot
-  g.add(body(0.11, 0.006, 0.012, [0.06, 0.07, 0.08, 1], 0, 0.018, 0.138, 0.5, 0.1));
   g.add(deck);
   return g;
 }

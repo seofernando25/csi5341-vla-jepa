@@ -6,7 +6,7 @@ const $ = (id) => document.getElementById(id), tl = await (await fetch('data/tim
 const fmt = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 const q = new URLSearchParams(location.search); let idle, hintT;
 const hint = (m) => { $('hint').textContent = m; $('hint').classList.add('on'); clearTimeout(hintT); hintT = setTimeout(() => $('hint').classList.remove('on'), 2600); };
-$('ticks').innerHTML = tl.map((b) => `<i style="left:${(b.start / p.total) * 100}%"></i>`).join('');
+$('ticks').innerHTML = [...tl.map((b) => b.start), p.audioTotal].map((st) => `<i style="left:${(st / p.total) * 100}%"></i>`).join('');
 
 function caption() {
   if (p.qa || (!p.started && p.global < 0.05)) return $('capText').replaceChildren();
@@ -39,9 +39,9 @@ function caption() {
 }
 function ui() {
   $('fill').style.width = `${(p.global / p.total) * 100}%`; $('time').textContent = `${fmt(p.global)} / ${fmt(p.total)}`; $('title').textContent = p.qa ? 'Q&A Camera Tour' : `${p.b.beat}. ${p.b.title}`;
-  $('play').textContent = p.paused ? '▶' : '❚❚'; $('gentle').textContent = `gentle: ${p.gentle ? 'on' : 'off'}`; $('spd').textContent = `${p.speed}×`;
+  $('play').textContent = p.paused ? '▶' : '❚❚'; $('spd').textContent = `${p.speed}×`;
   $('titleCard').classList.toggle('on', p.global < 4.8);
-  const ec = $('endCard'); if (ec) { ec.classList.toggle('on', p.qa || p.global > p.total - 7.5); ec.classList.toggle('qa', !!p.qa); }
+  const ec = $('endCard'); if (ec) { ec.classList.toggle('on', p.qa || p.global > p.audioTotal - 7.5); ec.classList.toggle('qa', !!p.qa); }
   if (p.waiting) $('hint').textContent = 'Enter to continue', $('hint').classList.add('on'); else if (!$('hint').dataset.keep) { /* auto-hides */ }
 }
 (function tick() { caption(); ui(); requestAnimationFrame(tick); })();
@@ -51,8 +51,15 @@ const begin = () => p.play();
 const adv = () => { if (!p.started) return begin(); if (p.waiting) { p.waiting = false; p.audio[p.beat].play(); p.emit(); return; } p.next(); hint('next segment'); };
 $('play').onclick = () => (p.started ? p.toggle() : begin());
 $('next').onclick = adv; $('prev').onclick = () => p.prev();
-$('gentle').onclick = () => { p.gentle = !p.gentle; hint(p.gentle ? 'gentle mode: pauses after each segment' : 'continuous'); p.emit(); };
-$('cc').onclick = () => $('cap').classList.toggle('off'); $('fs').onclick = () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen());
+$('cc').onclick = () => $('cap').classList.toggle('off');
+$('fs').onclick = () => {
+  const el = document.documentElement;
+  const fsEl = document.fullscreenElement || document.webkitFullscreenElement;
+  if (fsEl) { (document.exitFullscreen || document.webkitExitFullscreen)?.call(document); return; }
+  const req = el.requestFullscreen || el.webkitRequestFullscreen;
+  if (req) { Promise.resolve(req.call(el)).catch(() => hint('Safari: tap aA -> Hide Toolbar or Add to Home Screen')); }
+  else { clearTimeout(idle); document.body.classList.remove('ui'); hint('iPhone Safari: tap aA -> Hide Toolbar, or Share -> Add to Home Screen'); }
+};
 $('spd').onclick = () => p.setSpeed({ 1: 1.25, 1.25: 0.85, 0.85: 1 }[p.speed] ?? 1);
 $('bar').onclick = (e) => p.seek((e.offsetX / $('bar').clientWidth) * p.total);
 const storeGet = (k) => { try { const v = localStorage.getItem(k); if (v !== null) return v; } catch {} try { return sessionStorage.getItem(k); } catch {} return null; };
@@ -82,10 +89,16 @@ applyVol();
 document.querySelectorAll('#row button').forEach((b) => b.addEventListener('click', () => b.blur()));
 addEventListener('keydown', (e) => {
   const k = e.key, kl = k.toLowerCase(); if (e.target.closest?.('button,input')) e.target.blur(); if (k === ' ' || k === 'Enter') e.preventDefault(); if (k === 'Enter') adv(); else if (k === ' ') { e.preventDefault(); p.started ? p.toggle() : begin(); } else if (k === 'ArrowRight') p.seek(Math.min(p.total - 0.1, p.global + 5)); else if (k === 'ArrowLeft') p.seek(Math.max(0, p.global - 5));
-  else if (k === 'ArrowDown') p.next(); else if (k === 'ArrowUp') p.prev(); else if (kl === 'g') $('gentle').click(); else if (kl === 'c') $('cc').click(); else if (kl === 'm') $('mute').click(); else if (kl === 'f') $('fs').click(); else if (kl === 'q') { p.qa ? p.seek(0) : p.startQA(); hint(p.qa ? 'Q&A camera tour (Q)' : 'back to start'); }
+  else if (k === 'ArrowDown') p.next(); else if (k === 'ArrowUp') p.prev(); else if (kl === 'c') $('cc').click(); else if (kl === 'm') $('mute').click(); else if (kl === 'f') $('fs').click(); else if (kl === 'q') { p.qa ? p.seek(0) : p.startQA(0, true); hint(p.qa ? 'Q&A walk (Q)' : 'back to start'); }
 });
-addEventListener('mousemove', () => { document.body.classList.add('ui'); clearTimeout(idle); idle = setTimeout(() => document.body.classList.remove('ui'), 2500); });
-document.body.classList.add('ui'); idle = setTimeout(() => document.body.classList.remove('ui'), 4000);
+const showUI = (ms = 2500) => { document.body.classList.add('ui'); clearTimeout(idle); idle = setTimeout(() => document.body.classList.remove('ui'), ms); };
+addEventListener('pointermove', (e) => { if (e.pointerType === 'mouse') showUI(2500); });
+$('gl').addEventListener('click', () => {
+  if (document.body.classList.contains('ui')) { clearTimeout(idle); document.body.classList.remove('ui'); }
+  else showUI(2800);
+});
+$('ui').addEventListener('pointerdown', () => showUI(3000));
+showUI(3500);
 
 // Live sync through the server relay: ?present broadcasts this player's position, ?follow tracks the presenter.
 if (q.has('present')) { const send = () => fetch('/__sync', { method: 'POST', body: JSON.stringify({ g: p.global, paused: p.paused, gentle: p.gentle }) }).catch(() => {}); setInterval(send, 1000); p.addEventListener('state', send); }
