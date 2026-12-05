@@ -24,19 +24,53 @@ function stabilize(st, raw, dt, snap, wEye = 7.5, wTgt = 9.5) {
 export class Player extends EventTarget {
   constructor(canvas, timeline) {
     super();
-    this.r = new Renderer(canvas); this.tl = timeline; this.beat = 0; this.gentle = false; this.speed = 1; this.volume = 1; this.muted = true; this.paused = true; this.started = false;
+    this.r = new Renderer(canvas); this.tl = timeline; this.beat = 0; this.autoStop = 'off'; this.speed = 1; this.volume = 1; this.muted = true; this.paused = true; this.started = false;
+    this.waiting = false; this.waitReason = null; this._prevT = null; this._lastStopKey = null;
     this.world = buildWorld();
     this.r.warmup(this.world);
     this.qaDuration = this.world.qaDuration || 120.0;
     this.audio = timeline.map((b) => Object.assign(new Audio(b.audio), { preload: 'auto' }));
-    this.pauseAt = null; this.cur = null; this._manualJump = true; this.qa = false; this.qaTime = 0;
+    this.cur = null; this._manualJump = true; this.qa = false; this.qaTime = 0;
     this.audio.forEach((a, i) => {
-      // Natural beat-to-beat handoff: autoAdvance=true keeps the camera gliding seamlessly with zero cut or snap.
-      a.addEventListener('ended', () => this.beat === i && this.go(i + 1, 0, true));
+      // Natural beat-to-beat handoff: pause cleanly at beat end when autoStop is enabled, otherwise glide straight on.
+      a.addEventListener('ended', () => {
+        if (this.beat !== i) return;
+        if (this.autoStop !== 'off') {
+          this.waiting = true;
+          this.waitReason = 'beat';
+          this.emit();
+          return;
+        }
+        this.go(i + 1, 0, true);
+      });
       a.addEventListener('loadedmetadata', () => this._applyAudio(a));
       a.addEventListener('play', () => this._applyAudio(a));
     });
     requestAnimationFrame(this.loop.bind(this));
+  }
+  get gentle() { return this.autoStop !== 'off'; }
+  set gentle(v) {
+    if (v === 'off' || v === 'beat' || v === 'cue') this.autoStop = v;
+    else this.autoStop = v ? 'beat' : 'off';
+  }
+  setAutoStop(mode) {
+    const next = (mode === 'beat' || mode === 'cue') ? mode : 'off';
+    if (this.autoStop === next) return;
+    this.autoStop = next;
+    if (next === 'off' && this.waiting) { this.resume(); return; }
+    this.emit();
+  }
+  beatStops(beatIdx = this.beat) {
+    const b = this.tl[beatIdx];
+    if (!b || !b.sentences) return [];
+    const stops = [];
+    for (let i = 1; i < b.sentences.length; i++) {
+      const stopT = Math.min(b.sentences[i - 1].e, b.sentences[i].t);
+      if (Number.isFinite(stopT) && stopT > 0.4 && stopT < b.duration - 0.4) {
+        if (!stops.length || stopT - stops[stops.length - 1] > 0.4) stops.push(stopT);
+      }
+    }
+    return stops;
   }
   get b() { return this.tl[this.beat]; }
   get t() { return this.audio[this.beat].currentTime; }
@@ -58,30 +92,35 @@ export class Player extends EventTarget {
   startQA(offset = 0, snap = false) {
     this.audio.forEach((a) => a.pause());
     this.beat = this.tl.length - 1;
-    this.started = true; this.paused = false; this.waiting = false;
+    this.started = true; this.paused = false; this.waiting = false; this.waitReason = null; this._prevT = null; this._lastStopKey = null;
     this.qa = true; this.qaTime = Math.max(0, offset);
     if (snap) this._manualJump = true;
     this.emit();
   }
   play() {
-    this.started = true; this.paused = false; this.pauseAt = null;
+    if (this.waiting) return this.resume();
+    this.started = true; this.paused = false; this.waiting = false; this.waitReason = null;
     if (!this.qa) { const a = this.audio[this.beat]; this._applyAudio(a); a.play(); }
     this.emit();
   }
-  pause() { this.paused = true; if (!this.qa) this.audio[this.beat].pause(); this.emit(); }
-  toggle() { this.paused ? this.play() : this.pause(); }
+  pause() { this.paused = true; this.waiting = false; this.waitReason = null; if (!this.qa) this.audio[this.beat].pause(); this.emit(); }
+  toggle() {
+    if (this.waiting) return this.resume();
+    this.paused ? this.play() : this.pause();
+  }
   go(i, t = 0, autoAdvance = false) {
     this.audio.forEach((a) => a.pause());
+    this.waiting = false; this.waitReason = null; this._prevT = null; this._lastStopKey = null;
     if (i >= this.tl.length) {
       this.beat = this.tl.length - 1;
       this.audio[this.beat].currentTime = this.b.duration;
       this.qa = true; this.qaTime = Math.max(0, t);
-      this.paused = false; this.waiting = false;
+      this.paused = false;
       if (!autoAdvance) this._manualJump = true;
       this.emit('end'); this.emit();
       return;
     }
-    this.qa = false; this.beat = Math.max(0, i); const a = this.audio[this.beat]; a.currentTime = t; this._applyAudio(a); this.pauseAt = null;
+    this.qa = false; this.beat = Math.max(0, i); const a = this.audio[this.beat]; a.currentTime = t; this._applyAudio(a);
     if (!autoAdvance) this._manualJump = true;
     if (this.started && !this.paused) a.play(); this.emit();
   }
@@ -91,6 +130,7 @@ export class Player extends EventTarget {
       this.audio.forEach((a) => a.pause());
       this.beat = this.tl.length - 1;
       this.qa = true; this.qaTime = clamped - this.audioTotal;
+      this.waiting = false; this.waitReason = null; this._prevT = null; this._lastStopKey = null;
       this._manualJump = true;
       this.emit();
       return;
@@ -100,10 +140,12 @@ export class Player extends EventTarget {
   }
   next() {
     if (this.qa) { this.qaTime = (this.qaTime + 15) % this.qaDuration; this._manualJump = true; this.emit(); return; }
+    if (this.waiting) return this.resume();
     const s = this.b.sentences, k = this.sentenceIndex(); this.started = true;
-    if (k + 1 < s.length && s[k + 1].t < this.b.duration - 0.3) { const a = this.audio[this.beat]; a.currentTime = s[k + 1].t - 0.05; this._applyAudio(a); this._manualJump = true; this.paused ? this.play() : (this.pauseAt = null); a.play(); }
-    else this.go(this.beat + 1, 0, false), this.paused && this.play();
-    this.paused = false; this.emit();
+    this.waiting = false; this.waitReason = null; this._prevT = null; this._lastStopKey = null;
+    if (k + 1 < s.length && s[k + 1].t < this.b.duration - 0.3) { const a = this.audio[this.beat]; a.currentTime = s[k + 1].t - 0.05; this._applyAudio(a); this._manualJump = true; this.paused = false; a.play(); }
+    else { this.paused = false; this.go(this.beat + 1, 0, false); }
+    this.emit();
   }
   prev() {
     if (this.qa) {
@@ -111,6 +153,7 @@ export class Player extends EventTarget {
       else this.go(this.tl.length - 1, 0, false);
       return;
     }
+    this.waiting = false; this.waitReason = null; this._prevT = null; this._lastStopKey = null;
     const s = this.b.sentences, k = this.sentenceIndex(); if (k > 0 && this.t - s[k].t < 1.2) { this.audio[this.beat].currentTime = s[k - 1].t - 0.05; this._manualJump = true; } else if (k > 0) { this.audio[this.beat].currentTime = s[k].t - 0.05; this._manualJump = true; } else this.go(this.beat - 1, 0, false); this.emit();
   }
   setSpeed(v) { this.speed = v; this.audio.forEach((a) => (a.playbackRate = v)); this.emit(); }
@@ -134,11 +177,31 @@ export class Player extends EventTarget {
       try { sc.qaTick(q, this.qaTime, camFn); this.r.render(sc, cam); } catch (e) { console.error('qa', e); }
       return;
     }
-    const a = this.audio[this.beat], t = a.currentTime;
-    if (!this.paused && this.gentle) { const s = this.b.sentences, k = this.sentenceIndex(); if (k >= 0 && t >= s[k].e + 0.15 && k < s.length - 1 && this.pauseAt !== k) { this.pauseAt = k; a.pause(); this.waiting = true; this.emit(); } }
+    const a = this.audio[this.beat];
+    let t = a.currentTime;
+    const beatChanged = this.tsBeat !== undefined && this.tsBeat !== this.beat;
+    if (beatChanged) { this._prevT = null; this._lastStopKey = null; }
+    if (!this.paused && !this.waiting && this.autoStop === 'cue') {
+      const prevT = this._prevT ?? t;
+      const stops = this.beatStops(this.beat);
+      for (const st of stops) {
+        const key = `${this.beat}:${st.toFixed(2)}`;
+        if (this._lastStopKey !== key && prevT < st && t >= st - 0.02) {
+          this._lastStopKey = key;
+          a.pause();
+          a.currentTime = st;
+          t = st;
+          this.ts = st;
+          this.waiting = true;
+          this.waitReason = 'cue';
+          this.emit();
+          break;
+        }
+      }
+    }
+    this._prevT = t;
     const still = this.paused || this.waiting;
     this.r.still = still;
-    const beatChanged = this.tsBeat !== undefined && this.tsBeat !== this.beat;
     const jumped = this.ts === undefined || this._manualJump || (!beatChanged && Math.abs(this.ts - t) > 0.35);
     const scrubbed = still && this.ts !== undefined && Math.abs(this.ts - t) > 1e-4;
     if (still || jumped || beatChanged) {
@@ -167,5 +230,15 @@ export class Player extends EventTarget {
     try { sc.tick(g, globalSec, camFn); this.r.render(sc, cam); this.lastSig = sig; } catch (e) { console.error('world', e); }
     this.cur = { key: `${this.b.beat}:0`, u, g };
   }
-  resume() { this.waiting = false; if (!this.qa) { const a = this.audio[this.beat]; this._applyAudio(a); a.play(); } this.emit(); }
+  resume() {
+    const reason = this.waitReason;
+    this.waiting = false; this.waitReason = null; this.paused = false; this.started = true;
+    if (reason === 'beat') {
+      // Glide seamlessly into the next beat (or Q&A after beat 10) without snapping the camera.
+      this.go(this.beat + 1, 0, true);
+      return;
+    }
+    if (!this.qa) { const a = this.audio[this.beat]; this._applyAudio(a); a.play(); }
+    this.emit();
+  }
 }
