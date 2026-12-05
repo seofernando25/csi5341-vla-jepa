@@ -19,6 +19,7 @@
     <button id="prev" aria-label="Previous segment">⏮</button><button id="next" aria-label="Next segment">⏭</button>
     <span id="time">0:00</span><span id="title"></span><span class="sp"></span>
     <button id="mute" title="Mute narration (M)" aria-label="Mute" aria-pressed="true"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg></button><input id="vol" type="range" min="0" max="1" step="0.05" value="0" title="Volume">
+    <button id="autostop" title="Auto-stop pacing (G): Off / Beat / Cue" aria-pressed="false">Stop: Off</button>
     <button id="cc" title="Captions (C)" aria-pressed="false">CC</button>
     <button id="spd" title="Speed">1×</button>
     <button id="fs" title="Fullscreen (F)">⛶</button>
@@ -53,6 +54,7 @@
     <div class="ec-names">Noah &amp; Fernando</div>
   </div>
 </div>
+<button id="resumeBtn" type="button" aria-hidden="true"></button>
 <div id="hint"></div>
 <script type="module" src="js/main.js"></script>
 </body></html>

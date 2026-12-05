@@ -6,7 +6,23 @@ const $ = (id) => document.getElementById(id), tl = await (await fetch('data/tim
 const fmt = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 const q = new URLSearchParams(location.search); let idle, hintT;
 const hint = (m) => { $('hint').textContent = m; $('hint').classList.add('on'); clearTimeout(hintT); hintT = setTimeout(() => $('hint').classList.remove('on'), 2600); };
-$('ticks').innerHTML = [...tl.map((b) => b.start), p.audioTotal].map((st) => `<i style="left:${(st / p.total) * 100}%"></i>`).join('');
+
+function renderTicks() {
+  const mode = p.autoStop;
+  const parts = tl.map((b, i) => {
+    const cls = mode !== 'off' && i > 0 ? ' class="stop"' : '';
+    return `<i${cls} style="left:${(b.start / p.total) * 100}%"></i>`;
+  });
+  parts.push(`<i${mode !== 'off' ? ' class="stop"' : ''} style="left:${(p.audioTotal / p.total) * 100}%"></i>`);
+  if (mode === 'cue') {
+    tl.forEach((b, i) => {
+      p.beatStops(i).forEach((st) => {
+        parts.push(`<i class="cue" style="left:${((b.start + st) / p.total) * 100}%"></i>`);
+      });
+    });
+  }
+  $('ticks').innerHTML = parts.join('');
+}
 
 function caption() {
   if (p.qa || (!p.started && p.global < 0.05)) return $('capText').replaceChildren();
@@ -39,22 +55,60 @@ function caption() {
 }
 function ui() {
   $('fill').style.width = `${(p.global / p.total) * 100}%`; $('time').textContent = `${fmt(p.global)} / ${fmt(p.total)}`; $('title').textContent = p.qa ? 'Q&A Camera Tour' : `${p.b.beat}. ${p.b.title}`;
-  $('play').textContent = p.paused ? '▶' : '❚❚'; $('spd').textContent = `${p.speed}×`;
+  $('play').textContent = (p.paused || p.waiting) ? '▶' : '❚❚'; $('spd').textContent = `${p.speed}×`;
   $('titleCard').classList.toggle('on', p.global < 4.8);
   const ec = $('endCard'); if (ec) { ec.classList.toggle('on', p.qa || p.global > p.audioTotal - 7.5); ec.classList.toggle('qa', !!p.qa); }
-  if (p.waiting) $('hint').textContent = 'Enter to continue', $('hint').classList.add('on'); else if (!$('hint').dataset.keep) { /* auto-hides */ }
+  const rb = $('resumeBtn');
+  if (rb) {
+    if (p.waiting) {
+      let label = '▶ Continue (Space)';
+      if (p.waitReason === 'beat') {
+        const nextBeat = tl[p.beat + 1];
+        label = nextBeat ? `▶ Continue to ${nextBeat.beat}. ${nextBeat.title} (Space)` : '▶ Continue to Q&A (Space)';
+      } else if (p.waitReason === 'cue') {
+        label = '▶ Paused at cue — Continue (Space)';
+      }
+      if (rb.textContent !== label) rb.textContent = label;
+      rb.classList.add('on');
+      rb.setAttribute('aria-hidden', 'false');
+    } else {
+      rb.classList.remove('on');
+      rb.setAttribute('aria-hidden', 'true');
+    }
+  }
 }
 (function tick() { caption(); ui(); requestAnimationFrame(tick); })();
-p.addEventListener('state', () => { if (!p.waiting) $('hint').classList.remove('on'); });
 
 const begin = () => p.play();
-const adv = () => { if (!p.started) return begin(); if (p.waiting) { p.waiting = false; p.audio[p.beat].play(); p.emit(); return; } p.next(); hint('next segment'); };
+const adv = () => { if (!p.started) return begin(); if (p.waiting) { p.resume(); return; } p.next(); hint('next segment'); };
 $('play').onclick = () => (p.started ? p.toggle() : begin());
+$('resumeBtn').onclick = () => p.resume();
 $('next').onclick = adv; $('prev').onclick = () => p.prev();
 const storeGet = (k) => { try { const v = localStorage.getItem(k); if (v !== null) return v; } catch {} try { return sessionStorage.getItem(k); } catch {} return null; };
 const storeSet = (k, v) => { try { localStorage.setItem(k, v); } catch {} try { sessionStorage.setItem(k, v); } catch {} };
 
-// Preferences (default: muted, subtitles off, 1x speed; persisted in localStorage)
+// Preferences (default: muted, subtitles off, 1x speed, auto-stop off; persisted in localStorage)
+const STOP_LABELS = { off: 'Stop: Off', beat: 'Stop: Beat', cue: 'Stop: Cue' };
+const STOP_HINTS = {
+  off: 'auto-stop off — continuous playback (G)',
+  beat: 'auto-stop: end of each beat (G)',
+  cue: 'auto-stop: every cue & beat (G)',
+};
+const applyAutoStop = (mode, save = false) => {
+  const m = (mode === 'beat' || mode === 'cue') ? mode : 'off';
+  p.setAutoStop(m);
+  $('autostop').textContent = STOP_LABELS[m];
+  $('autostop').setAttribute('aria-pressed', String(m !== 'off'));
+  renderTicks();
+  if (save) storeSet('vla-autostop', m);
+};
+applyAutoStop(storeGet('vla-autostop') || 'off');
+$('autostop').onclick = () => {
+  const next = { off: 'beat', beat: 'cue', cue: 'off' }[p.autoStop] ?? 'off';
+  applyAutoStop(next, true);
+  hint(STOP_HINTS[next]);
+};
+
 let ccOn = storeGet('vla-cc') === '1';
 const applyCC = (save = false) => {
   $('cap').classList.toggle('off', !ccOn);
@@ -100,10 +154,10 @@ const onVol = (e) => { const v = Number(e.target.value); if (!Number.isFinite(v)
 $('vol').addEventListener('input', onVol);
 $('vol').addEventListener('change', (e) => { onVol(e); e.target.blur(); });
 applyVol();
-document.querySelectorAll('#row button').forEach((b) => b.addEventListener('click', () => b.blur()));
+document.querySelectorAll('#row button, #resumeBtn').forEach((b) => b.addEventListener('click', () => b.blur()));
 addEventListener('keydown', (e) => {
   const k = e.key, kl = k.toLowerCase(); if (e.target.closest?.('button,input')) e.target.blur(); if (k === ' ' || k === 'Enter') e.preventDefault(); if (k === 'Enter') adv(); else if (k === ' ') { e.preventDefault(); p.started ? p.toggle() : begin(); } else if (k === 'ArrowRight') p.seek(Math.min(p.total - 0.1, p.global + 5)); else if (k === 'ArrowLeft') p.seek(Math.max(0, p.global - 5));
-  else if (k === 'ArrowDown') p.next(); else if (k === 'ArrowUp') p.prev(); else if (kl === 'c') $('cc').click(); else if (kl === 'm') $('mute').click(); else if (kl === 'f') $('fs').click(); else if (kl === 'q') { p.qa ? p.seek(0) : p.startQA(0, true); hint(p.qa ? 'Q&A walk (Q)' : 'back to start'); }
+  else if (k === 'ArrowDown') p.next(); else if (k === 'ArrowUp') p.prev(); else if (kl === 'g') $('autostop').click(); else if (kl === 'c') $('cc').click(); else if (kl === 'm') $('mute').click(); else if (kl === 'f') $('fs').click(); else if (kl === 'q') { p.qa ? p.seek(0) : p.startQA(0, true); hint(p.qa ? 'Q&A walk (Q)' : 'back to start'); }
 });
 const showUI = (ms = 2500) => { document.body.classList.add('ui'); clearTimeout(idle); idle = setTimeout(() => document.body.classList.remove('ui'), ms); };
 addEventListener('pointermove', (e) => { if (e.pointerType === 'mouse') showUI(2500); });
@@ -115,10 +169,10 @@ $('ui').addEventListener('pointerdown', () => showUI(3000));
 showUI(3500);
 
 // Live sync through the server relay: ?present broadcasts this player's position, ?follow tracks the presenter.
-if (q.has('present')) { const send = () => fetch('/__sync', { method: 'POST', body: JSON.stringify({ g: p.global, paused: p.paused, gentle: p.gentle }) }).catch(() => {}); setInterval(send, 1000); p.addEventListener('state', send); }
-if (q.has('follow')) { new EventSource('/__sync').onmessage = (m) => { const d = JSON.parse(m.data); if (!p.started) return; if (Math.abs(d.g - p.global) > 1.2) p.seek(d.g); p.gentle = d.gentle; if (d.paused !== p.paused) p.toggle(); }; }
+if (q.has('present')) { const send = () => fetch('/__sync', { method: 'POST', body: JSON.stringify({ g: p.global, paused: p.paused || p.waiting, autoStop: p.autoStop, gentle: p.gentle }) }).catch(() => {}); setInterval(send, 1000); p.addEventListener('state', send); }
+if (q.has('follow')) { new EventSource('/__sync').onmessage = (m) => { const d = JSON.parse(m.data); if (!p.started) return; if (Math.abs(d.g - p.global) > 1.2) p.seek(d.g); applyAutoStop(d.autoStop ?? (d.gentle ? 'beat' : 'off')); const wantPaused = Boolean(d.paused); const isPaused = p.paused || p.waiting; if (wantPaused !== isPaused) wantPaused ? p.pause() : p.play(); }; }
 if (q.has('debug')) window.p = p;
 window.__p = p;
 // Dev hot reload (tools/dev.mjs or /?dev=1) stores the position before reloading; restore it immediately.
 const dev = sessionStorage.getItem('vla-dev');
-if (dev) { sessionStorage.removeItem('vla-dev'); const d = JSON.parse(dev); p.gentle = d.gentle; p.started = true; p.seek(d.g); if (!d.paused) p.audio[p.beat].play().then(() => { p.paused = false; p.emit(); }).catch(() => hint('press Space to resume')); else p.emit(); }
+if (dev) { sessionStorage.removeItem('vla-dev'); const d = JSON.parse(dev); applyAutoStop(d.autoStop ?? (d.gentle ? 'beat' : 'off')); p.started = true; p.seek(d.g); if (!d.paused) p.audio[p.beat].play().then(() => { p.paused = false; p.emit(); }).catch(() => hint('press Space to resume')); else p.emit(); }
