@@ -52,8 +52,8 @@ SmolVLM~\cite{smolvlm} and retraining, but short runs did not converge within ou
 We therefore focused on post-training compression, aiming to cut peak memory by at least 25\,\%
 while keeping success within 5 points of the original (95\,\% confidence interval).
 
-Those experiments turned up two surprises: quantization fails at 2 bits as visual tokens
-degrade inside the language decoder, and dequantization makes control slower. Real gains come from
+Those experiments showed two main results: quantization fails at 2 bits as visual tokens
+degrade inside the language decoder, and dequantization slows inference. Real gains come from
 CUDA graphs and stripping training-only modules from the checkpoint. Automated search with
 Dream-RSI~\cite{dreamrsi} found both faster than manual tuning, while exposing metric loopholes.
 
@@ -75,12 +75,12 @@ only used in training. The action head emits chunks of seven arm actions using f
 rollouts run LIBERO-Spatial~\cite{libero} tasks 0--9 in bfloat16 at batch size~1 on one RTX~3090,
 with episodes capped at 280 steps.
 
-A candidate passes through up to four phases that never share episodes. The \textbf{screen}
-replays 80 held-out frames offline and compares actions with the original. \textbf{Smoke} runs 10
-simulator episodes, and the search requires 8 successes. \textbf{Development} runs 100 episodes from
-harder initial states of tasks 0 and 8; the original solves 82 and the search gate is 77.
-\textbf{Reserved} runs the 500 official initial states once on final candidates, keeping it
-isolated from selection. The original solves 475 of them.
+A candidate passes through up to four phases that never share episodes. The \textbf{screen} phase
+replays 80 held-out frames offline and compares actions with the original. The \textbf{smoke} phase
+runs 10 simulator episodes, and the search requires 8 successes. The \textbf{development} set runs
+100 episodes from harder initial states of tasks 0 and 8; the original solves 82 and the search gate
+is 77. The \textbf{reserved} set runs the 500 official initial states once on final candidates,
+keeping it isolated from selection. The original solves 475 of them.
 
 \subsection{Memory, latency and statistics}
 \label{sec:memory}
@@ -125,14 +125,14 @@ action together.}
 \end{figure}
 
 Fig.~\ref{fig:precision} lowers the precision of one module at a time. The language decoder's
-linear layers go to 8 or 4 bits without visible harm, and on the reserved set INT8 and NF4 both land
+linear layers quantize to 8 or 4 bits without measurable loss, and on the reserved set INT8 and NF4 both land
 within a point of the original (Fig.~\ref{fig:reserved}). At 3 bits (HQQ) the decoder still solves
 80 of 100 development episodes; at 2 bits it solves 20. The vision encoder and the action head show
 no measurable drop even at 2 bits, alone or together. Because those single-module runs stayed on the 100-episode development set, they do not establish
 a 5-point margin. Four different
 4-bit formats for the decoder finished within three episodes of each other, so we do not rank them.
 
-Our prediction held for NF4 but not for INT8. Both stayed within the margin, but NF4 cut peak
+NF4 met our memory target, while INT8 did not. Both stayed within the success margin, but NF4 cut peak
 memory by 37\,\%, nearly all that quantizing those layers can save, while INT8 saved 23\,\%. Even a
 perfect 8-bit decoder would save at most 25\,\%, so INT8 could not have met the target.
 Embeddings stay at 16 bits, which is also why the ``2-bit'' decoder averages 4.9 bits per weight.
@@ -151,9 +151,9 @@ To see what fails, we replayed 80 fixed frames through each quantized decoder an
 activations with the original using linear CKA~\cite{cka} (Fig.~\ref{fig:failure}). Averaged over
 all decoder tokens, the similarity barely moves at any bit-width. The image tokens, however, start
 to drift at 4 bits and fall to 0.71 at 3 bits and 0.18 at 2. The input
-to the action head holds up through 3 bits and only gives way at 2, which is where the arm-action
-error, by then more than a thousand times its 8-bit value, breaks control and four tasks drop to
-zero successes. So the decoder loses the visual information first, and
+to the action head holds up through 3 bits and only degrades at 2. At that point, the arm-action
+error is more than a thousand times its 8-bit value, causing control to fail and four tasks to drop
+to zero successes. So the decoder loses the visual information first, and
 the policy fails once this reaches the action head.
 
 \subsection{Speed comes from CUDA graphs}
@@ -248,7 +248,7 @@ success did not change.
 \label{fig:divergence}
 \end{figure}
 
-Offline arm error on the 80 frames is cheap and flags the broken 2-bit decoder at once, but among
+Offline arm error on the 80 frames is cheap and immediately separates the broken 2-bit decoder, but among
 passing policies it does not predict closed-loop success (Fig.~\ref{fig:divergence}). Its
 Spearman correlation with development success is 0.21 across all configurations and 0.45 across
 the 16 that pass, with both intervals spanning zero; on 10-episode smoke runs it turns negative
@@ -257,7 +257,7 @@ we use it only to filter broken policies.
 
 \section{Limitations and Conclusion}
 \label{sec:conclusion}
-All of this comes from one checkpoint, one benchmark suite and one GPU. The original policy fails
+Our experiments cover a single checkpoint, benchmark suite, and GPU. The original policy fails
 25 of 500 reserved episodes by hitting the step cap, mostly on task~5, so small gains above it are
 hard to distinguish from noise. Prompt-specific embedding slicing and per-instruction CUDA graphs were never tested
 on unseen instructions. The 2- and 3-bit single-module configurations ran only in development, although the
