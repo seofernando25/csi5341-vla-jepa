@@ -10,7 +10,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from shots import tables  # noqa: E402
+from shots import tables
 
 SHOTS = {"tables": tables}
 
@@ -27,8 +27,26 @@ def main() -> None:
     if only is None:
         clip = ROOT / "out" / "shots" / f"{name}.mp4"
         clip.parent.mkdir(parents=True, exist_ok=True)
-        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-framerate", "12", "-i", str(out / "%04d.png"),
-                        "-vf", "fps=24", "-c:v", "libx264", "-pix_fmt", "yuv420p", str(clip)], check=True)
+        subprocess.run(
+            [
+                "ffmpeg",
+                "-y",
+                "-loglevel",
+                "error",
+                "-framerate",
+                "12",
+                "-i",
+                str(out / "%04d.png"),
+                "-vf",
+                "fps=24",
+                "-c:v",
+                "libx264",
+                "-pix_fmt",
+                "yuv420p",
+                str(clip),
+            ],
+            check=True,
+        )
         print(f"CLIP {clip}")
 
 

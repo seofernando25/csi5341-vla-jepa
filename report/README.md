@@ -2,7 +2,7 @@
 
 `main.tex` is the IEEE two-column report (at most 5 pages). Every number in it comes from
 `plots/`, which reads the committed records under `studies/` and writes the figures in `figures/`
-and `data/numbers.json`. Run state and open work: [HANDOFF.md](../HANDOFF.md).
+and `data/numbers.json`.
 
 ```bash
 uv run --no-sync vla-report-plots   # rebuild figures and data/numbers.json

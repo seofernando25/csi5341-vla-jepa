@@ -79,15 +79,11 @@ def draw_timeline(ax: plt.Axes, points: Sequence[dict], color: str, scale: float
     else:
         ax.scatter(bad, ys, s=18, marker="x", color=RED, lw=0.9, zorder=3)
     best = running_best(points)
-    start = next(i for i, b in enumerate(best) if b is not None)
-    ax.step(
-        x[start:],
-        [b * scale for b in best[start:]],
-        where="post",
-        color=color,
-        lw=1.4,
-        zorder=4,
-    )
+    # Straight segments join each new best, then hold flat to the last probe.
+    marks = jumps(points)
+    line_x = marks + [x[-1]]
+    line_y = [points[i]["score"] * scale for i in marks] + [best[-1] * scale]
+    ax.plot(line_x, line_y, color=color, lw=1.4, zorder=4, solid_joinstyle="round")
     ax.scatter(
         jumps(points),
         [points[i]["score"] * scale for i in jumps(points)],
@@ -182,15 +178,15 @@ def _remeasured(ax, points):
         ax.plot([i, i], [p["score"] * 100, p["remeasured"] * 100], color=INK_2, lw=0.6, zorder=3)
         ax.scatter([i], [p["remeasured"] * 100], s=14, marker="D", color=INK_2, lw=0, zorder=6)
     if marked:
-        i, p = marked[0]
+        i, p = marked[-1]
         ax.annotate(
             "re-measured",
             (i, p["remeasured"] * 100),
-            xytext=(7, -12),
+            xytext=(3, -11),
             textcoords="offset points",
             fontsize=6.5,
             color=INK_2,
-            ha="left",
+            ha="right",
             va="center",
             annotation_clip=False,
         )

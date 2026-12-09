@@ -10,8 +10,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from boards import beats_1_5, beats_6_10  # noqa: E402
-from kit import stage  # noqa: E402
+from boards import beats_1_5, beats_6_10
+from kit import stage
 
 BOARDS = {**beats_1_5.BOARDS, **beats_6_10.BOARDS}
 

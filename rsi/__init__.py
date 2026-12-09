@@ -1,6 +1,6 @@
 """Dream-RSI: Recursive Self-Improvement through Evolving Worlds.
 
-Public policy API re-exported below. Paper-to-code fidelity map: docs/DREAM_RSI.md.
+Public policy API re-exported below.
 """
 
 from rsi.api import (

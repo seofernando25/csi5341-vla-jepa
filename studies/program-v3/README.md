@@ -12,8 +12,7 @@ ids in the calibration, and many nodes used both. What does the same search find
 
 v3 is program-v2's protocol (checkpoint, suite, seeds, gates, statistics, budgets, open policy
 agent, memory rule) with two hints removed ([protocol.json](protocol.json)). It starts from the
-default policy with no history; no v1 or v2 node is pooled with it. The choices are recorded in
-[DREAM_RSI.md](../../docs/DREAM_RSI.md), section 5.
+default policy with no history; no v1 or v2 node is pooled with it.
 
 Run history, all 2026-11-16 and 2026-11-17:
 

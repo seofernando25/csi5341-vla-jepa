@@ -1,8 +1,8 @@
 """Precision response surface (Figure 1).
 
 The surface plots development success against nominal weight bits per module: one line per module,
-the uncompressed reference at 16 bits, and the joint vision+action 2-bit cell beside the
-single-module 2-bit cells. Nominal bits come from the cell's recipe, or from its format suffix
+the uncompressed reference at 16 bits, and the joint vision+action 2-bit cell beside the action
+2-bit cell. One small panel per module, sharing the y axis. Nominal bits come from the cell's recipe, or from its format suffix
 when the recipe records none; where a module has several 4-bit formats, NF4 stands for the line.
 Points are measured development rollouts, never pooled with smoke.
 """
@@ -10,7 +10,7 @@ Points are measured development rollouts, never pooled with smoke.
 import matplotlib.pyplot as plt
 
 from report.plots.data import recipes
-from report.plots.style import COL, COLORS, MUTED, OUT, style_axes, text_ink, tint
+from report.plots.style import COL, COLORS, INK_2, MUTED, OUT, style_axes, text_ink, tint
 
 MODULES = ("language", "vision", "action")
 FAMILIES = {
@@ -38,11 +38,9 @@ BITS_BY_NAME = {
 }
 REFERENCE_BITS = 16  # the uncompressed bfloat16 checkpoint
 BIT_TICKS = (2, 3, 4, 8, 16)
-OFFSETS = {"language": -0.16, "vision": 0.0, "action": 0.16}  # category units, so bars clear
-JOINT = ("precision-joint-va-hqq2", "vision + action")
-JOINT_OFFSET = 0.30
-LABEL_DY = {"language": 0.0, "vision": 15.0, "action": -15.0}  # points
-LABELS = {"language": "language decoder", "vision": "vision", "action": "action"}
+JOINT = ("precision-joint-va-hqq2", "+ vision")
+JOINT_OFFSET = 0.32  # category units: the joint cell sits just left of the action 2-bit point
+TITLES = {"language": "Language decoder", "vision": "Vision encoder", "action": "Action head"}
 
 
 def nominal_bits(candidate: str, recipe: dict, module: str) -> int:
@@ -86,7 +84,7 @@ def module_points(n: dict, authored: dict, module: str) -> list[dict]:
 
 
 def _reference(n: dict, ax: plt.Axes) -> dict | None:
-    """B16 development success as a dashed line with its Wilson band; returns the record."""
+    """B16 development success as a dotted line with its Wilson band; returns the record."""
     b16 = n["rows"].get("B16") or {}
     if "development_success_pct" not in b16:
         return None
@@ -100,41 +98,44 @@ def _reference(n: dict, ax: plt.Axes) -> dict | None:
     }
 
 
+def _bars(points: list[dict]) -> list[list[float]]:
+    """Wilson error bars; the reference repeats the band, so its point carries none."""
+    low = [
+        0.0 if point["candidate"] == "B16" else point["success_pct"] - point["wilson_pct"][0]
+        for point in points
+    ]
+    high = [
+        0.0 if point["candidate"] == "B16" else point["wilson_pct"][1] - point["success_pct"]
+        for point in points
+    ]
+    return [low, high]
+
+
 def fig_precision(n: dict) -> dict | None:
-    """Development success against nominal weight bits, one line per module; None without curves."""
+    """Development success against nominal weight bits, one small panel per module."""
     authored = recipes()
     series = {module: module_points(n, authored, module) for module in MODULES}
     if not any(len(points) >= 2 for points in series.values()):
         return None
     joint = n["rows"].get(JOINT[0]) or {}
-    position = {bits: float(index) for index, bits in enumerate(BIT_TICKS)}
-    fig, ax = plt.subplots(figsize=(COL, 2.3))
-    fig.subplots_adjust(left=0.105, right=0.995, top=0.975, bottom=0.155)
-    ledger = {"reference": _reference(n, ax), "series": {}, "joint": None}
+    # Bits fall left to right, as in the decoder-drift figure.
+    position = {bits: float(index) for index, bits in enumerate(sorted(BIT_TICKS, reverse=True))}
+    fig, axes = plt.subplots(1, 3, figsize=(COL, 1.75), sharey=True)
+    fig.subplots_adjust(left=0.115, right=0.995, top=0.88, bottom=0.21, wspace=0.12)
+    ledger = {"reference": None, "series": {}, "joint": None}
 
-    for module in MODULES:
+    for ax, module in zip(axes, MODULES):
+        ledger["reference"] = _reference(n, ax)
         points = [point for point in series[module] if point["bits"] in position]
-        if not points:
-            continue
-        x = [position[point["bits"]] + OFFSETS[module] for point in points]
-        y = [point["success_pct"] for point in points]
-        # The band already carries the reference interval, so its repeated point needs no bar.
-        low = [
-            0.0 if point["candidate"] == "B16" else point["success_pct"] - point["wilson_pct"][0]
-            for point in points
-        ]
-        high = [
-            0.0 if point["candidate"] == "B16" else point["wilson_pct"][1] - point["success_pct"]
-            for point in points
-        ]
+        color = COLORS[module]
         ax.errorbar(
-            x,
-            y,
-            yerr=[low, high],
-            color=COLORS[module],
+            [position[point["bits"]] for point in points],
+            [point["success_pct"] for point in points],
+            yerr=_bars(points),
+            color=color,
             marker="o",
             ms=3,
-            mfc=COLORS[module],
+            mfc=color,
             mec="white",
             mew=0.7,
             lw=1.1,
@@ -142,20 +143,7 @@ def fig_precision(n: dict) -> dict | None:
             capsize=0,
             zorder=3,
         )
-        # The three lines meet at 16 bits, so their names fan out from the shared right end.
-        # Language breaks at 2 bits, so its name sits by that point; the others meet at 16 bits.
-        at = 0 if module == "language" else -1
-        ax.annotate(
-            LABELS[module],
-            (x[at], y[at]),
-            xytext=(6.0 if module == "language" else 2.0, LABEL_DY[module]),
-            textcoords="offset points",
-            ha="left" if module == "language" else "right",
-            va="center",
-            fontsize=7.5,
-            color=text_ink(COLORS[module]),
-            annotation_clip=False,
-        )
+        ax.set_title(TITLES[module], fontsize=7, color=text_ink(color), pad=3)
         ledger["series"][module] = {
             point["candidate"]: {
                 "nominal_bits": point["bits"],
@@ -164,9 +152,14 @@ def fig_precision(n: dict) -> dict | None:
             }
             for point in points
         }
+        ax.set(xlim=(-0.5, len(BIT_TICKS) - 0.5), ylim=(-3, 104))
+        ax.set_xticks(range(len(BIT_TICKS)))
+        ax.set_xticklabels([str(bits) for bits in sorted(BIT_TICKS, reverse=True)], fontsize=6.5)
+        style_axes(ax, yticks=[0, 25, 50, 75, 100])
 
     if "development_success_pct" in joint:
-        x_joint = position[BIT_TICKS[0]] + JOINT_OFFSET
+        ax = axes[MODULES.index("action")]
+        x_joint = position[min(BIT_TICKS)] - JOINT_OFFSET
         y_joint = joint["development_success_pct"]
         low, high = joint["development_wilson_pct"]
         ax.errorbar(
@@ -175,7 +168,7 @@ def fig_precision(n: dict) -> dict | None:
             yerr=[[y_joint - low], [high - y_joint]],
             color=COLORS["joint"],
             marker="D",
-            ms=3.4,
+            ms=3.2,
             mfc="white",
             mec=COLORS["joint"],
             mew=0.9,
@@ -186,32 +179,25 @@ def fig_precision(n: dict) -> dict | None:
         )
         ax.annotate(
             JOINT[1],
-            (x_joint, y_joint),
-            xytext=(0.0, 14.0),
+            (x_joint, low),
+            xytext=(0.0, -3.0),
             textcoords="offset points",
             ha="center",
-            va="center",
-            fontsize=6.5,
+            va="top",
+            fontsize=6,
             color=text_ink(COLORS["joint"]),
-            annotation_clip=False,
         )
         ledger["joint"] = {
             "candidate": JOINT[0],
-            "nominal_bits": BIT_TICKS[0],
+            "nominal_bits": min(BIT_TICKS),
             "success_pct": y_joint,
             "wilson_pct": joint["development_wilson_pct"],
         }
 
-    ax.set(xlim=(-0.6, 4.6), ylim=(-3, 104))
-    ax.set_xticks(range(len(BIT_TICKS)))
-    ax.set_xticklabels([str(bits) for bits in BIT_TICKS])
-    style_axes(
-        ax,
-        ylabel="Development success (%)",
-        xlabel="Weight bits of one module (others stay at 16)",
-        yticks=[0, 25, 50, 75, 100],
+    axes[0].set_ylabel("Development success (%)")
+    fig.supxlabel(
+        "Weight bits of that module (others stay at 16)", fontsize=7.5, color=INK_2, y=0.0
     )
-
     fig.savefig(OUT / "precision.pdf")
     plt.close(fig)
     return ledger

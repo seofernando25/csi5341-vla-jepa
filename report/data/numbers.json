@@ -2865,148 +2865,137 @@
   },
   "reserved_figure": {
     "status": "ok",
-    "memory": "peak allocated GPU memory (GB)",
     "margin_pp": -5.0,
     "cells": [
       {
-        "cell": "B16",
-        "label": "Reference",
-        "memory_gb": 5.605132288,
-        "difference_pp": 0.0,
-        "ci95_pp": [
-          0.0,
-          0.0
-        ]
-      },
-      {
         "cell": "precision-lang-int8",
         "label": "INT8 decoder",
-        "memory_gb": 4.299864576,
         "difference_pp": -0.2,
         "ci95_pp": [
           -1.2,
           0.8
-        ]
+        ],
+        "gain": 0.23287009921147472
       },
       {
         "cell": "precision-lang-nf4",
         "label": "NF4 decoder",
-        "memory_gb": 3.537677312,
         "difference_pp": 1.0,
         "ci95_pp": [
           -0.2,
           2.2
-        ]
+        ],
+        "gain": 0.3688503446076026
       },
       {
         "cell": "ladder-nf4-graph-1step-packed",
-        "label": "NF4 packed + graph",
-        "memory_gb": 1.508324352,
+        "label": "NF4 + graph, 1 step",
         "difference_pp": 2.8000000000000003,
         "ci95_pp": [
           1.2,
           4.6
-        ]
+        ],
+        "gain": 0.730902987744078
       },
       {
         "cell": "iter_000-b0-a3",
-        "label": "First search, cycle 1",
-        "memory_gb": 0.951799808,
+        "label": "First, cycle 1",
         "difference_pp": -1.6,
         "ci95_pp": [
           -3.599999999999999,
           0.2000000000000001
-        ]
+        ],
+        "gain": 0.830174791747648
       },
       {
         "cell": "iter_001-b1-a3",
-        "label": "First search, cycle 2",
-        "memory_gb": 1.03098112,
+        "label": "First, cycle 2",
         "difference_pp": 0.6000000000000001,
         "ci95_pp": [
           -1.2,
           2.4
-        ]
+        ],
+        "gain": 0.8160468389081215
       },
       {
         "cell": "iter_001-b2-a1",
-        "label": "Second search, cycle 2",
-        "memory_gb": 1.14273024,
+        "label": "Second, cycle 2",
         "difference_pp": 0.0,
         "ci95_pp": [
           -1.2,
           1.2
-        ]
+        ],
+        "gain": 0.7961079637197613
       },
       {
         "cell": "iter_002-b2-a2",
-        "label": "Second search, cycle 3",
-        "memory_gb": 1.173796864,
+        "label": "Second, cycle 3",
         "difference_pp": 1.2,
         "ci95_pp": [
           -0.2000000000000001,
           2.8000000000000003
-        ]
+        ],
+        "gain": 0.7905648906426783
       },
       {
         "cell": "v3/iter_000-b2-a2",
-        "label": "Third search, cycle 1",
-        "memory_gb": 1.011799552,
+        "label": "Third, cycle 1",
         "difference_pp": -0.8000000000000002,
         "ci95_pp": [
           -2.6,
           1.2
-        ]
+        ],
+        "gain": 0.8194693167788111
       },
       {
         "cell": "v3/iter_001-b2-a3",
-        "label": "Third search, cycle 2",
-        "memory_gb": 1.119387648,
+        "label": "Third, cycle 2",
         "difference_pp": 0.4000000000000001,
         "ci95_pp": [
           -1.2000000000000002,
           2.1999999999999997
-        ]
+        ],
+        "gain": 0.8002728737294402
       },
       {
         "cell": "v3/iter_002-b2-a2",
-        "label": "Third search, cycle 3",
-        "memory_gb": 0.965067264,
+        "label": "Third, cycle 3",
         "difference_pp": 1.0,
         "ci95_pp": [
           -0.6,
           2.6
-        ]
+        ],
+        "gain": 0.8278075413455772
       },
       {
         "cell": "v4/iter_000-b0-a3",
-        "label": "Speed, 4 steps",
-        "memory_gb": 5.34288384,
+        "label": "4 flow steps",
         "difference_pp": 0.0,
         "ci95_pp": [
           -0.8,
           0.8
-        ]
+        ],
+        "gain": 3.8203702869268956
       },
       {
         "cell": "v4/iter_001-b0-a2",
-        "label": "Speed, 2 steps",
-        "memory_gb": 5.257503926,
+        "label": "2 flow steps",
         "difference_pp": 0.2,
         "ci95_pp": [
           -1.0,
           1.4000000000000001
-        ]
+        ],
+        "gain": 4.376273686684641
       },
       {
         "cell": "v4/iter_001-b1-a0",
-        "label": "Speed, 1 step",
-        "memory_gb": 5.37076736,
+        "label": "1 flow step",
         "difference_pp": 0.4000000000000001,
         "ci95_pp": [
           -1.2,
           1.9999999999999998
-        ]
+        ],
+        "gain": 4.81147974839129
       }
     ]
   },

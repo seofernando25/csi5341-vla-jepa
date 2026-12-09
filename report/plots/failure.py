@@ -21,9 +21,9 @@ from report.plots.style import COL, COLORS, INK_2, MUTED, OUT, style_axes
 
 ORDER = (16, 8, 4, 3, 2)  # the bfloat16 reference, then the four cells by nominal weight bits
 SERIES = (
-    ("cka_decoder", "decoder, all tokens", COLORS["language"]),
-    ("cka_image", "decoder, image tokens", COLORS["vision"]),
-    ("cka_conditioning", "action head input", COLORS["action"]),
+    ("cka_decoder", "all decoder tokens", COLORS["language"]),
+    ("cka_image", "image tokens", COLORS["vision"]),
+    ("cka_conditioning", "action-head input", COLORS["action"]),
 )
 FLOOR = 2e-8  # B16 acts identically to itself; a log axis needs a finite stand-in
 TASK_PHASES = ("development", "reserved")
@@ -87,7 +87,7 @@ def fig_failure(record: dict) -> dict | None:
     fig, (top, bottom) = plt.subplots(
         2, 1, figsize=(COL, 2.55), sharex=True, gridspec_kw={"height_ratios": [1.0, 0.85]}
     )
-    fig.subplots_adjust(left=0.135, right=0.985, top=0.975, bottom=0.185, hspace=0.22)
+    fig.subplots_adjust(left=0.135, right=0.985, top=0.9, bottom=0.185, hspace=0.22)
 
     ordered = sorted(cells, key=lambda c: -c["nominal_bits"])
     for key, label, color in SERIES:
@@ -135,6 +135,8 @@ def fig_failure(record: dict) -> dict | None:
             for _, label, color in SERIES
         ],
         loc="lower left",
+        bbox_to_anchor=(-0.02, 1.0),
+        ncol=3,
         frameon=False,
         fontsize=6.2,
         handlelength=1.1,

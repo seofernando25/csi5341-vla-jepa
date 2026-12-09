@@ -102,18 +102,17 @@ const applyAutoStop = (mode, save = false) => {
   renderTicks();
   if (save) storeSet('vla-autostop', m);
 };
-applyAutoStop(storeGet('vla-autostop') || 'off');
+applyAutoStop(storeGet('vla-autostop') || 'cue');
 $('autostop').onclick = () => {
   const next = { off: 'beat', beat: 'cue', cue: 'off' }[p.autoStop] ?? 'off';
   applyAutoStop(next, true);
   hint(STOP_HINTS[next]);
 };
 
-let ccOn = storeGet('vla-cc') === '1';
+let ccOn = false; // captions always start off
 const applyCC = (save = false) => {
   $('cap').classList.toggle('off', !ccOn);
   $('cc').setAttribute('aria-pressed', String(ccOn));
-  if (save) storeSet('vla-cc', ccOn ? '1' : '0');
 };
 applyCC();
 $('cc').onclick = () => { ccOn = !ccOn; applyCC(true); hint(ccOn ? 'subtitles on (C)' : 'subtitles off (C)'); };
@@ -133,8 +132,7 @@ const rawVol = storeGet('vla-vol');
 let vol = rawVol === null || rawVol === '' ? 1 : Number(rawVol);
 if (!Number.isFinite(vol)) vol = 1;
 vol = Math.min(1, Math.max(0, vol));
-const rawMute = storeGet('vla-mute');
-let muted = rawMute === null ? true : rawMute === '1';
+let muted = true; // always start muted; the unmute is deliberate each visit
 const ICO_ON = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M19 5a10 10 0 0 1 0 14"/></svg>';
 const ICO_OFF = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>';
 const applyVol = (save = false) => {
@@ -146,7 +144,6 @@ const applyVol = (save = false) => {
   if ($('vol').value !== shown) $('vol').value = shown;
   if (save) {
     storeSet('vla-vol', String(vol));
-    storeSet('vla-mute', muted ? '1' : '0');
   }
 };
 $('mute').onclick = () => { const wasMuted = muted || vol <= 0; muted = !wasMuted; if (!muted && vol <= 0) vol = 0.8; applyVol(true); hint(muted ? 'muted (M)' : 'sound on'); };

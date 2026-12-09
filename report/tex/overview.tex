@@ -24,21 +24,22 @@
 \draw[panel={ink!45}{ink!3}] (0,0) rectangle (4.2,-6.15);
 \draw[panel={accent}{accent!4}] (4.75,0) rectangle (12.15,-6.15);
 \draw[panel={cteal}{cteal!4}] (12.7,0) rectangle (17.3,-6.15);
-\node[badge=ink!75] (b1) at (0.38,-0.38) {1};
-\node[ptitle,right=1.5mm of b1] {The released policy};
-\node[badge=accent] (b2) at (5.13,-0.38) {2};
-\node[ptitle,right=1.5mm of b2] {Three ways to shrink or speed it up};
-\node[badge=cteal] (b3) at (13.08,-0.38) {3};
-\node[ptitle,right=1.5mm of b3] {What each one bought};
+\node[ptitle] at (0.3,-0.4) {The released policy};
+\node[ptitle] at (5.05,-0.4) {Three ways to shrink or speed it up};
+\node[ptitle] at (13.0,-0.4) {What each one bought};
 
 % ---------- 1: policy ----------
-\node[stage] (in) at (2.1,-1.25) {\faCamera\ image\enspace+\enspace\faComment[regular]\ instruction};
-\node[stage,draw=cgreen,fill=pgreen] (vis) at (2.1,-2.35) {\faEye\ vision encoder};
+\node[stage,minimum width=1.9cm] (img) at (1.4,-1.25) {\faCamera\ image};
+\node[stage,minimum width=1.7cm,font=\sffamily\scriptsize] (ins) at (3.28,-1.25) {\faComment[regular]\ instruction};
+\node[stage,draw=cgreen,fill=pgreen,minimum width=1.9cm,font=\sffamily\scriptsize] (vis) at (1.4,-2.35) {\faEye\ vision encoder};
 \node[stage,draw=cblue,fill=pblue,line width=.9pt] (dec) at (2.1,-3.45)
   {\faLanguage\ \textbf{language decoder}};
 \node[stage,draw=corange,fill=porange] (act) at (2.1,-4.55) {\faWaveSquare\ action head};
 \node[stage] (arm) at (2.1,-5.65) {\faRobot\ arm motion};
-\foreach \a/\b in {in/vis,vis/dec,dec/act,act/arm}{\draw[flow] (\a.south) -- (\b.north);}
+\draw[flow] (img.south) -- (vis.north);
+\draw[flow] (vis.south) -- (vis.south |- dec.north);
+\draw[flow] (ins.south) -- (ins.south |- dec.north);
+\foreach \a/\b in {dec/act,act/arm}{\draw[flow] (\a.south) -- (\b.north);}
 
 % ---------- 2: levers ----------
 \node[card=cblue] (c1) at (8.45,-1.45) {};
@@ -69,7 +70,7 @@
 \node[res=cblue] (r1) at (15.0,-1.45)
   {{\bignum 37\,\% less memory}\\[1pt]4-bit NF4 decoder, 480 of 500 test episodes solved};
 \node[res=corange] (r2) at (15.0,-3.07)
-  {{\bignum 3.5$\times$ faster}\\[1pt]same weights, same 4 flow steps};
+  {{\bignum 3.4$\times$ faster}\\[1pt]weights unchanged};
 \node[res=cgreen,minimum height=1.62cm] (r3) at (15.0,-4.79)
   {{\bignum 83\,\% less memory}\\{\bignum 4.8$\times$ faster}\\[1pt]both no measurable loss};
 \draw[flow] (c1.east) -- (r1.west);

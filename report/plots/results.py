@@ -46,15 +46,7 @@ def fig_ladder(n: dict) -> dict | None:
     )
     ax.text(3, 0.25, "smaller and faster", fontsize=6.5, color=INK_2, va="bottom", ha="left")
     ax.axhline(target, color=MUTED, lw=0.6, ls=(0, (3, 2)), zorder=1)
-    ax.text(
-        b16_ms + 30,
-        target - 0.12,
-        "25% memory target",
-        fontsize=6.5,
-        color=INK_2,
-        ha="left",
-        va="top",
-    )
+    ax.text(3, target - 0.1, "25 % memory target", fontsize=6.5, color=INK_2, ha="left", va="top")
 
     for key, _, palette in LADDER:
         rung, color = ladder[key], COLORS[palette]
@@ -93,7 +85,7 @@ def fig_ladder(n: dict) -> dict | None:
     label("B16", "original", 9, 0, fontweight="medium")
     label("precision-lang-int8", "INT8 decoder", 0, 9, ha="center")
     label("precision-lang-nf4", "NF4 decoder", 0, -9, ha="center")
-    label("ladder-nf4-graph-4step", "CUDA graph (4 variants)", 2, -11)
+    label("ladder-nf4-graph-4step", "four CUDA-graph variants", 10, -10)
     label(
         "ladder-nf4-graph-1step-packed",
         "packed NF4 + graph",
@@ -102,23 +94,6 @@ def fig_ladder(n: dict) -> dict | None:
         color=text_ink(COLORS["C2"]),
         fontweight="bold",
     )
-    ax.annotate(
-        "",
-        xy=(
-            ladder["ladder-nf4-graph-1step-packed"]["median_ms"] + 2,
-            peak["ladder-nf4-graph-1step-packed"] + 0.25,
-        ),
-        xytext=(b16_ms - 2, b16_peak - 0.3),
-        arrowprops={
-            "arrowstyle": "-|>",
-            "color": COLORS["C2"],
-            "lw": 0.8,
-            "connectionstyle": "arc3,rad=0.25",
-            "shrinkA": 2,
-            "shrinkB": 2,
-        },
-    )
-
     ax.set(xlim=(0, x_max), ylim=(0, 6.6))
     style_axes(
         ax,

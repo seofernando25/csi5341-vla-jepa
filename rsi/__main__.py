@@ -109,11 +109,6 @@ def main(argv: list[str] | None = None) -> int:
     stat.add_argument("--study-dir", required=True)
     stat.add_argument("--json", action="store_true")
 
-    wat = sub.add_parser("watch", help="Serve a read-only live page for a study (loopback)")
-    wat.add_argument("--study-dir", required=True)
-    wat.add_argument("--port", type=int, default=8787)
-    wat.add_argument("--host", default="127.0.0.1")
-
     stp = sub.add_parser("stop", help="Touch STOP, wait for a clean exit, then stop the unit")
     stp.add_argument("--study-dir", required=True)
     stp.add_argument("--grace", type=float, default=120.0, help="Seconds to wait for exit")
@@ -236,10 +231,6 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         print(json.dumps(payload, indent=2))
         return 0
-    if args.cmd == "watch":
-        from rsi.watch import run_watch
-
-        return run_watch(args.study_dir, host=args.host, port=args.port)
     if args.cmd in ("start", "status", "stop"):
         return _service_command(parser, args)
     return 1

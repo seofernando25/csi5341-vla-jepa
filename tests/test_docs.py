@@ -14,9 +14,7 @@ LIVE_DOCS = sorted(
         ROOT / "README.md",
         ROOT / "AGENTS.md",
         ROOT / "studies" / "README.md",
-        ROOT / "web" / "README.md",
         *(ROOT / "docs").glob("*.md"),
-        *(ROOT / ".agents" / "skills").glob("*/SKILL.md"),
     ]
 )
 TOP_LEVEL = {
@@ -78,7 +76,7 @@ def test_named_paths_exist(doc: Path) -> None:
 
 @pytest.mark.parametrize("doc", LIVE_DOCS, ids=_ids(LIVE_DOCS))
 def test_no_transient_state(doc: Path) -> None:
-    """Branch names and merge status belong in HANDOFF.md, which this check does not read."""
+    """Branch names and merge status do not belong in live documents."""
     found = sorted(set(STALE.findall(doc.read_text())))
     assert not found, f"transient state in a live document: {found}"
 
