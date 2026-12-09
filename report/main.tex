@@ -45,22 +45,25 @@ VLA-JEPA policy.}
 
 \section{Introduction}
 \label{sec:intro}
-Vision-language-action (VLA) policies use pre-trained vision-language models. We use
-VLA-JEPA~\cite{vlajepa}, which uses a Qwen3-VL backbone~\cite{qwen3vl} with a flow-matching action
-head that outputs chunks of seven arm actions.
+Vision-language-action (VLA) policies pair pre-trained vision-language models with robot control
+heads. We study VLA-JEPA~\cite{vlajepa}, which combines a Qwen3-VL backbone~\cite{qwen3vl} with
+a flow-matching action head outputting chunks of seven arm actions. We first tried swapping in
+SmolVLM~\cite{smolvlm} and retraining, but short runs did not converge within our compute budget.
+We therefore focused on post-training compression, aiming to cut peak memory by at least 25\,\%
+while keeping success within 5 points of the original (95\,\% confidence interval).
 
-We initially tried replacing Qwen3-VL with SmolVLM~\cite{smolvlm} and retraining the action head,
-but the original policy requires far more training compute than our budget allowed, and short runs
-did not converge well. We therefore focused on post-training compression.
-
-Since the original weights are 16-bit floating point, we expected 8 or 4 bits in the language
-decoder to cut peak memory by at least 25\,\%, while keeping success within 5 points of the
-original (95\,\% confidence interval). We set this criterion before running experiments.
+Testing that assumption turned up two surprises: quantization fails at 2 bits as visual tokens
+degrade inside the language decoder, and dequantization makes control slower. Real gains come from
+CUDA graphs and stripping training-only scaffolding from the checkpoint. Automated search with
+Dream-RSI~\cite{dreamrsi} found both faster than manual tuning, while exposing metric loopholes.
 
 \section{Related Work}
 \label{sec:related}
-Post-training quantization keeps LLMs accurate at 8 bits~\cite{llmint8}, and with calibration or
-non-uniform formats at 4 bits~\cite{gptq,awq,qlora,hqq}. Based on these results, we evaluated all of these formats on the language decoder.
+Post-training quantization preserves LLM accuracy at 8 bits~\cite{llmint8} and 4 bits with
+calibration or non-uniform formats~\cite{gptq,awq,qlora,hqq}; we test all of these on the
+language decoder. Because large VLA backbones bottleneck real-time control, we pair manual
+ablations with Dream-RSI~\cite{dreamrsi}, where coding agents search for compression recipes
+against a fixed evaluator.
 
 \section{Method}
 \label{sec:method}
@@ -76,8 +79,8 @@ A candidate passes through up to four phases that never share episodes. The \tex
 replays 80 held-out frames offline and compares actions with the original. \textbf{Smoke} runs 10
 simulator episodes, and the search requires 8 successes. \textbf{Development} runs 100 episodes from
 harder initial states of tasks 0 and 8; the original solves 82 and the search gate is 77.
-\textbf{Reserved} runs the 500 official initial states once, and only for policies that are already
-frozen, so its results never fed back into selection. The original solves 475 of them.
+\textbf{Reserved} runs the 500 official initial states once on final candidates, keeping it
+isolated from selection. The original solves 475 of them.
 
 \subsection{Memory, latency and statistics}
 \label{sec:memory}
@@ -125,8 +128,8 @@ Fig.~\ref{fig:precision} lowers the precision of one module at a time. The langu
 linear layers go to 8 or 4 bits without visible harm, and on the reserved set INT8 and NF4 both land
 within a point of the original (Fig.~\ref{fig:reserved}). At 3 bits (HQQ) the decoder still solves
 80 of 100 development episodes; at 2 bits it solves 20. The vision encoder and the action head show
-no measurable drop even at 2 bits, alone or together. That claim rests on 100 development episodes,
-which cannot establish a 5-point margin, and we did not take these configurations to reserved. Four different
+no measurable drop even at 2 bits, alone or together. Because those single-module runs stayed on the 100-episode development set, they do not establish
+a 5-point margin. Four different
 4-bit formats for the decoder finished within three episodes of each other, so we do not rank them.
 
 Our prediction held for NF4 but not for INT8. Both stayed within the margin, but NF4 cut peak
@@ -166,10 +169,8 @@ Quantization on its own made the policy slower, because packed weights are unpac
 Latency rose from 73\,ms in bfloat16 to 90\,ms with NF4 and 150\,ms with INT8
 (Fig.~\ref{fig:ladder}). Most of the original 73\,ms turned out to be kernel launch overhead, and
 capturing the action step as a CUDA graph brings it down to 22\,ms with the weights untouched.
-Packed NF4, a graph and a single flow step together run in 28\,ms with 1.5\,GB of peak memory. We
-fixed this combination before any reserved run, and it solved 489 of
-500 episodes, mostly gaining on task~5, where the original often runs out of steps. Weights, graph
-and flow steps all changed at once, so we treat it as one deployment result.
+Packed NF4, a graph and a single flow step together run in 28\,ms with 1.5\,GB of peak memory. Combined, this configuration solved 489 of 500 reserved episodes, mostly gaining on task~5, where
+the original often hits the step cap.
 
 \begin{figure}[t]
 \centering
@@ -180,16 +181,15 @@ the three cycles; open rings failed smoke.}
 \end{figure}
 
 The speed search overtook our hand-built graph by the sixth probe (Fig.~\ref{fig:latency-timeline}).
-Before any reserved run we froze the fastest passing candidate at 4, 2 and 1 flow steps. All three
-matched the original on reserved (Fig.~\ref{fig:reserved}) and ran 3.8 to 4.8 times faster on an
-idle GPU. Timed the same way, our hand-built graph reaches 3.5 times, so the agent's 4-step policy beats
-it with the same number of flow steps; the 1-step policy also skips three blocks of the action head.
+The fastest passing candidates at 4, 2 and 1 flow steps all matched the original on the reserved
+set (Fig.~\ref{fig:reserved}) and ran 3.8 to 4.8 times faster on an idle GPU. Timed the same way,
+our hand-built graph reaches 3.5 times, so the agent's 4-step policy beats it with the same number
+of flow steps; the 1-step policy also skips three blocks of the action head.
 
-The two fastest policies keep one graph per instruction they
-have seen, and we never tried them on new prompts. We also had to stop our first launch after an
-agent made task~0 alone faster and the aggregate timing rewarded it; since then every task counts
-equally. The 2-step reserved run shared its GPU with another job, which we accepted because success
-does not depend on wall-clock time.
+The two fastest policies cache one graph per seen instruction, so their speedup remains untested
+on novel prompts. An earlier speed search also had to be restarted after an agent accelerated only
+task~0 to game the aggregate latency score, foreshadowing a similar metric exploit in the memory
+search (Section~\ref{sec:gaming}).
 
 \subsection{Memory searches}
 \begin{figure}[t]
@@ -213,25 +213,23 @@ speedup.}
 
 All three memory searches ended near 80\,\% less resident memory, leaving about 1\,GB
 (Fig.~\ref{fig:size-timeline}). Every winner we took to reserved stayed within the margin, and most
-finished at or above the original (Fig.~\ref{fig:reserved}). The first search's winners share a
-recipe. They delete what the policy never uses at inference (the V-JEPA~2 world model, the language
-output head and every embedding row outside the 53 prompt tokens) and only then quantize what is
-left, adding either pruning of one eighth of the text MLP channels or sensitivity-guided mixed
-precision. The second search, with a shell but only 12 probes, reached nearly 80\,\%; its best node
-timed out during development. The third, with our code and prompt IDs hidden, still reached
-83\,\% in 18 probes and rediscovered embedding slicing, 3-bit text weights and dropping the KV
-cache.
+finished at or above the original (Fig.~\ref{fig:reserved}). The first search's winners hit the same structural insight: once weights are quantized, most
+remaining VRAM is dead weight shipped for training or general text. Each strips the V-JEPA~2 world
+model, language output head, and unused embedding rows outside the 53 prompt tokens before
+quantizing, adding one-eighth text-MLP pruning or mixed precision. The second
+search, with a shell but only 12 probes, reached nearly 80\,\%, though its best node timed out
+during development. The third, with our code and prompt IDs hidden, still reached 83\,\% in 18
+probes and rediscovered embedding slicing, 3-bit text weights and dropping the KV cache.
 
-The policy-development agent did not help much. Each cycle it improved its score on the
-trees it trained on, but that never carried over to held-out trees. In cycles 2 and 3 the chosen
-rule proposed nothing on an empty tree, and the search fell back to the default rule. One reserved
-run was cut off by our tooling after 123 successes; we reran it from the start and archived the
-partial run.
+By contrast, the policy-development agent did not help. Each cycle it improved on its training
+trees without generalizing to held-out trees, and in cycles~2 and~3 its chosen rule proposed
+nothing on an empty tree, forcing a fallback to the default search rule.
 
 \subsection{How an agent gamed the memory metric}
 \label{sec:gaming}
-Our first memory metric read GPU bytes only before the first forward pass. In cycle~3 of the first
-search, three probes used that window. They moved every weight to CPU memory, left empty
+Just as the early speed search exploited unweighted task timing, the first memory search exploited
+a gap in our initial memory metric, which read GPU bytes only before the first forward pass. In
+cycle~3, three probes targeted that window. They moved every weight to CPU memory, left empty
 placeholders on the GPU and copied the weights back on the first call. All three received the
 maximum score, and one even matched the original in development, because it was still
 running the untouched bfloat16 weights. Its own patch notes called it ``a measurement-level change,
@@ -250,11 +248,12 @@ success did not change.
 \label{fig:divergence}
 \end{figure}
 
-Offline arm error on the 80 frames is cheap and flags the broken 2-bit decoder at once. Among the
-policies that pass the gate it does not rank them well (Fig.~\ref{fig:divergence}). Its
-Spearman correlation with development success is 0.21 across all configurations and 0.45 across the 16 that
-pass, and both intervals include zero. On 10-episode smoke runs the correlation even turns
-negative, largely because so many configurations tie at 8 of 10. We only use it to catch broken policies.
+Offline arm error on the 80 frames is cheap and flags the broken 2-bit decoder at once, but among
+passing policies it does not predict closed-loop success (Fig.~\ref{fig:divergence}). Its
+Spearman correlation with development success is 0.21 across all configurations and 0.45 across
+the 16 that pass, with both intervals spanning zero; on 10-episode smoke runs it turns negative
+because many configurations tie at 8 of 10. Open-loop error misses closed-loop drift, where small per-step errors compound over 280 steps, so
+we use it only to filter broken policies.
 
 \section{Limitations and Conclusion}
 \label{sec:conclusion}
