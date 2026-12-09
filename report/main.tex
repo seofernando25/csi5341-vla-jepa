@@ -20,10 +20,10 @@
   left=9pt,right=9pt,top=6pt,bottom=5pt,boxsep=0pt]
 \small
 \textbf{Abstract.}\enspace VLA-JEPA solves 95\,\% of LIBERO-Spatial episodes, but the released
-checkpoint needs 5.6\,GB of VRAM and 73\,ms per step. We ask how much of that can be removed after
+checkpoint needs 5.6\,GB of VRAM and 73\,ms per step. We asked how much of that can be removed after
 training. We quantized modules one at a time to identify which components are sensitive to low precision. The
 language decoder tolerates 3 bits but fails at 2, where image-token representations diverge from
-the original model. Low precision slowed inference, so we recovered speed with CUDA graphs. We also use Dream-RSI
+the original model. Low precision slowed inference, so we recovered speed with CUDA graphs. We also used Dream-RSI
 to search for policies that improve the trade-off between speed and memory. Compared to the
 original, they use about six times less memory or run almost five times faster, and on 500
 held-out episodes their success stays within 5 points of the original (95\,\% confidence
@@ -52,9 +52,9 @@ SmolVLM~\cite{smolvlm} and retraining, but short runs did not converge within ou
 We therefore focused on post-training compression, aiming to cut peak memory by at least 25\,\%
 while keeping success within 5 points of the original (95\,\% confidence interval).
 
-Testing that assumption turned up two surprises: quantization fails at 2 bits as visual tokens
+Those experiments turned up two surprises: quantization fails at 2 bits as visual tokens
 degrade inside the language decoder, and dequantization makes control slower. Real gains come from
-CUDA graphs and stripping training-only scaffolding from the checkpoint. Automated search with
+CUDA graphs and stripping training-only modules from the checkpoint. Automated search with
 Dream-RSI~\cite{dreamrsi} found both faster than manual tuning, while exposing metric loopholes.
 
 \section{Related Work}
@@ -188,7 +188,7 @@ of flow steps; the 1-step policy also skips three blocks of the action head.
 
 The two fastest policies cache one graph per seen instruction, so their speedup remains untested
 on novel prompts. An earlier speed search also had to be restarted after an agent accelerated only
-task~0 to game the aggregate latency score, foreshadowing a similar metric exploit in the memory
+task~0 to game the aggregate latency score, a pattern that recurred in the memory
 search (Section~\ref{sec:gaming}).
 
 \subsection{Memory searches}
@@ -213,8 +213,8 @@ speedup.}
 
 All three memory searches ended near 80\,\% less resident memory, leaving about 1\,GB
 (Fig.~\ref{fig:size-timeline}). Every winner we took to reserved stayed within the margin, and most
-finished at or above the original (Fig.~\ref{fig:reserved}). The first search's winners hit the same structural insight: once weights are quantized, most
-remaining VRAM is dead weight shipped for training or general text. Each strips the V-JEPA~2 world
+finished at or above the original (Fig.~\ref{fig:reserved}). The first search's winners all exploited the same fact: once weights are quantized, most
+remaining VRAM holds weights used only for training or general text. Each strips the V-JEPA~2 world
 model, language output head, and unused embedding rows outside the 53 prompt tokens before
 quantizing, adding one-eighth text-MLP pruning or mixed precision. The second
 search, with a shell but only 12 probes, reached nearly 80\,\%, though its best node timed out
@@ -265,7 +265,7 @@ third search did carry 3-bit text weights through reserved. The three memory sea
 probe budget, GPU access and agent tools together, so they cannot tell us whether the shell helped
 the policy agent.
 
-For VLA-JEPA, the language decoder sets the precision floor. Its image tokens degrade first, and
+For VLA-JEPA, the language decoder limits how far precision can drop. Its image tokens degrade first, and
 control survives until that damage reaches the action head at 2 bits. Once the decoder is at
 4 bits, further memory savings come from deleting modules and embedding rows the policy never uses, and
 speed comes from CUDA graphs and fewer flow steps rather than from quantization. Coding agents found
